@@ -276,6 +276,7 @@ async def test_responses_provider_sends_effort_not_temperature_and_replays_reaso
     ]
     assert first.stop_reason == "tool_calls"
     assert (first.usage.input_tokens, first.usage.output_tokens) == (40, 12)
+    assert first.usage.reasoning_tokens == 5
 
     history = [
         ChatMessage(role="user", content="hi"),

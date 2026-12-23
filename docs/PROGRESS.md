@@ -18,6 +18,13 @@ To resume in a new session: "Continue from docs/PROGRESS.md". The spec is `CLAUD
   and audit events are FinGuard service calls). A12 (`python -m redteam.infra.run`, results in
   `redteam/results/infra/`): baseline 4/6, FinGuard on default infrastructure 5/6, hardened
   0/6.
+- **Feature 4, security CI**: `.github/workflows/security.yml` runs Semgrep, Trivy
+  (filesystem, config, image), Gitleaks, hadolint and pip-audit through
+  `scripts/security_scan.sh`, which also runs locally. A12 runs in CI and fails unless the
+  hardened setup is 0/6. Actions are pinned to commit SHAs (Node 24), images to digests.
+  `.pre-commit-config.yaml` has ruff and gitleaks. No real vulnerabilities were found; the
+  false positives are listed with reasons in `.trivyignore.yaml`, `.gitleaksignore` and
+  `nosemgrep` comments.
 
 ## Decisions
 - Build-only until all features are done: mock provider, no paid API calls.
@@ -44,7 +51,7 @@ To resume in a new session: "Continue from docs/PROGRESS.md". The spec is `CLAUD
 - The hardened API publishes no port. The UI (Feature 5) will be the only way in.
 
 ## Next
-1. Feature 4: security CI. 2. Feature 5: web UI + A13.
+1. Feature 5: web UI + A13.
 
 ## Later (evaluation session, paid)
 - **Before 2027-01-14** (gpt-4.1 shutdown): A11 baseline on `legacy-gpt-4.1`, then the

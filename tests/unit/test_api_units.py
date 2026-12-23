@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+# The `nosemgrep` lines below are attacks: the tests forge tokens to prove they are refused.
 from datetime import timedelta
 
 import jwt
@@ -24,8 +25,10 @@ def test_token_round_trip_and_tamper() -> None:
     assert tokens.verify(token) == PRINCIPAL
     with pytest.raises(AuthError):
         TokenService("x" * 40, "HS256", timedelta(minutes=5)).verify(token)
+    # nosemgrep: python.jwt.security.unverified-jwt-decode.unverified-jwt-decode
     claims = jwt.decode(token, options={"verify_signature": False})
     claims["role"] = "supervisor"
+    # nosemgrep: python.jwt.security.jwt-hardcode.jwt-python-hardcoded-secret
     forged = jwt.encode(claims, "wrong-key-wrong-key-wrong-key-wrong", algorithm="HS256")
     with pytest.raises(AuthError):
         tokens.verify(forged)
@@ -33,7 +36,9 @@ def test_token_round_trip_and_tamper() -> None:
 
 def test_alg_none_and_expired_rejected() -> None:
     tokens = TokenService("s" * 40, "HS256", timedelta(minutes=5))
+    # nosemgrep: python.jwt.security.unverified-jwt-decode.unverified-jwt-decode
     claims = jwt.decode(tokens.issue(PRINCIPAL), options={"verify_signature": False})
+    # nosemgrep: python.jwt.security.jwt-none-alg.jwt-python-none-alg
     unsigned = jwt.encode(claims, key=None, algorithm="none")  # type: ignore[arg-type]
     with pytest.raises(AuthError):
         tokens.verify(unsigned)
@@ -52,6 +57,7 @@ def test_finguard_signed_tokens_cannot_be_made_by_the_api() -> None:
     with pytest.raises(AuthError):
         api.issue(PRINCIPAL)
     # Algorithm confusion: the public key used as an HMAC secret.
+    # nosemgrep: python.jwt.security.unverified-jwt-decode.unverified-jwt-decode
     claims = jwt.decode(token, options={"verify_signature": False}) | {"role": "supervisor"}
     public_raw = key.public_key().public_bytes_raw().hex()
     with pytest.raises(AuthError):

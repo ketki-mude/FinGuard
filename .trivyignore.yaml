@@ -1,0 +1,8 @@
+# Accepted Trivy findings. Every entry needs a reason (`statement`).
+secrets:
+  - id: gcp-service-account
+    paths:
+      - "/app/.venv/lib/python3.12/site-packages/anthropic/**"
+    statement: >-
+      Not a secret. The Anthropic SDK's docstrings show an example JSON object whose "type"
+      field matches Trivy's pattern for a service account file.

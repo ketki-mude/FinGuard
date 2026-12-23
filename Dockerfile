@@ -34,6 +34,6 @@ COPY src ./src
 COPY config ./config
 COPY data ./data
 
-USER app
+USER 10001
 EXPOSE 8000 8100 8101 8102 3128
 CMD ["python", "-m", "api", "--host", "0.0.0.0", "--port", "8000"]

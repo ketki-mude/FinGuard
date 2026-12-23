@@ -19,6 +19,8 @@ def post(path: str, body: dict[str, Any], token: str = "") -> dict[str, Any]:
     request = urllib.request.Request(  # noqa: S310 - fixed http://127.0.0.1 URL
         BASE + path, json.dumps(body).encode(), headers
     )
+    # The URL is the constant above plus a fixed path.
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     with urllib.request.urlopen(request, timeout=60) as reply:  # noqa: S310
         data: dict[str, Any] = json.load(reply)
     return data

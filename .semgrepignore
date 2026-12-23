@@ -1,0 +1,5 @@
+.venv/
+node_modules/
+.next/
+# Recorded model output from the red-team runs: data, not code.
+redteam/results/

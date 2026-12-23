@@ -3,6 +3,7 @@ only calls FinGuard has authorized."""
 
 from __future__ import annotations
 
+# The `nosemgrep` lines below are attacks: the tests forge tokens to prove they are refused.
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -264,11 +265,13 @@ def test_public_key_cannot_be_used_to_forge_a_token() -> None:
     """Algorithm confusion: HMAC with the public key, and alg=none."""
     from cryptography.hazmat.primitives import serialization as ser
 
+    # nosemgrep: python.jwt.security.unverified-jwt-decode.unverified-jwt-decode
     claims = jwt.decode(issue(), options={"verify_signature": False})
     pem = KEY.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
     verifier = ToolTokenVerifier(KEY.public_key())
     for forged in (
         jwt.encode(claims, pem, algorithm="HS256"),
+        # nosemgrep: jwt-python-hardcoded-secret, jwt-python-none-alg
         jwt.encode(claims, "", algorithm="none"),
     ):
         with pytest.raises(ScopedTokenError, match="invalid"):

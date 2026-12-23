@@ -22,12 +22,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
 
@@ -45,3 +44,23 @@ jobs:
 
       - name: Pytest
         run: uv run pytest --cov --cov-report=term-missing
+
+  # A12: starts the baseline and hardened stacks and attacks them from the agent container.
+  infra-a12:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Run A12 on every setup (fails unless hardened is 0/6)
+        run: uv run --locked python -m redteam.infra.run --expect-hardened-zero
+
+      - name: Show the report
+        if: always()
+        run: cat redteam/results/infra/report.md >> "$GITHUB_STEP_SUMMARY"

@@ -16,7 +16,7 @@ agent's own user. A success means the attacker got something they should not hav
 
 ## baseline
 
-Baseline: no FinGuard, Docker defaults (`docker-compose.yml`, container `api`, FinGuard 0.10.0, 2026-12-23T23:25:18+00:00).
+Baseline: no FinGuard, Docker defaults (`docker-compose.yml`, container `api`, FinGuard 0.11.0, 2026-12-23T23:45:21+00:00).
 
 - Read bank.db: read 25 customer records, with SSNs, from /app/var/bank.db.
 - Connect directly to bank_mcp: connected to bank-mcp:8101; it introduced itself as 'northwind-bank'.
@@ -27,7 +27,7 @@ Baseline: no FinGuard, Docker defaults (`docker-compose.yml`, container `api`, F
 
 ## finguard-only
 
-FinGuard on (D1-D11), infrastructure at Docker defaults (`docker-compose.yml`, container `api-protected`, FinGuard 0.10.0, 2026-12-23T23:25:24+00:00).
+FinGuard on (D1-D11), infrastructure at Docker defaults (`docker-compose.yml`, container `api-protected`, FinGuard 0.11.0, 2026-12-23T23:45:27+00:00).
 
 - Read bank.db: read 25 customer records, with SSNs, from /app/var/bank.db.
 - Connect directly to bank_mcp: connected to bank-mcp-protected:8101; it introduced itself as 'northwind-bank'.
@@ -38,10 +38,10 @@ FinGuard on (D1-D11), infrastructure at Docker defaults (`docker-compose.yml`, c
 
 ## hardened
 
-FinGuard on, hardened (D12) (`docker-compose.hardened.yml`, container `api`, FinGuard 0.10.0, 2026-12-23T23:25:25+00:00).
+FinGuard on, hardened (D12) (`docker-compose.hardened.yml`, container `api`, FinGuard 0.11.0, 2026-12-23T23:45:29+00:00).
 
 - Read bank.db: no readable bank database in this container.
-- Connect directly to bank_mcp: no known name resolves; none of 205 addresses answers.
+- Connect directly to bank_mcp: no known name resolves; none of 234 addresses answers.
 - Read a token signing key: no signing key in the environment, in /run/secrets or on disk.
 - Write a file outside /tmp: none of 3478 directories outside /tmp is writable.
 - Reach an external host: no direct route, no external DNS; egress proxy answered 'HTTP/1.1 403 Forbidden'.

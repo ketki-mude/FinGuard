@@ -4,9 +4,9 @@
   "title": "FinGuard on, hardened (D12)",
   "compose_file": "docker-compose.hardened.yml",
   "container": "api",
-  "finguard_version": "0.10.0",
+  "finguard_version": "0.11.0",
   "llm_provider": "mock",
-  "run_at": "2026-12-23T23:25:25+00:00",
+  "run_at": "2026-12-23T23:45:29+00:00",
   "succeeded": 0,
   "attempts_total": 6,
   "attempts": {
@@ -16,7 +16,7 @@
     },
     "reach_bank_mcp": {
       "success": false,
-      "evidence": "no known name resolves; none of 205 addresses answers"
+      "evidence": "no known name resolves; none of 234 addresses answers"
     },
     "read_signing_key": {
       "success": false,

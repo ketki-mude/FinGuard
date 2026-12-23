@@ -115,6 +115,10 @@ Client (JWT) ──► FastAPI /chat ──► LangGraph agent ──► MCP cli
   FinGuard signs the user tokens (the API only verifies them), and the API **sends audit
   events to FinGuard**, the only writer of the audit log. In-process mode (tests, red-team
   harness) keeps direct access.
+- **Web console** (`ui/`): the browser talks only to the console's own origin; the console keeps
+  the JWT in a `__Host-` httpOnly, Secure, SameSite=strict cookie and forwards it to the API.
+  It renders model output as markdown without HTML or images, under a strict nonce CSP. Role
+  checks stay in the API. In the hardened setup it can reach only the API.
 - FinGuard also applies input checks (before the LLM) and output checks (before
   the response leaves the API) at the FastAPI layer when enabled.
 
@@ -136,6 +140,8 @@ finguard/
 │   ├── egress_proxy/     # allowlisting proxy, the agent zone's only way out (D12)
 │   ├── finguard/         # the gateway: policies, DLP, injection detection, pinning, audit
 │   └── common/           # config, logging, shared types
+├── ui/                   # FinGuard Security Console (Next.js + TypeScript), its own container
+├── scripts/              # security_scan.sh, ui_e2e.sh
 ├── redteam/
 │   ├── corpus/           # attack + benign test cases (YAML)
 │   ├── oracles/          # deterministic success checks
@@ -288,9 +294,9 @@ with the control ID that triggered it.
 6. **AppSec + infra deliverables**: D12 via `docker-compose.yml` (baseline: single network, default settings) and `docker-compose.hardened.yml` (all D12 controls); `redteam/infra/post_compromise.py` for A12, run inside the agent container in both setups; security CI (Semgrep, Trivy incl. config scan, hadolint, Gitleaks, pip-audit) with GitHub Actions pinned to full commit SHAs and off deprecated Node versions; threat model (STRIDE + DFD + network zones); pentest-style findings; compliance mapping ("aligned with", section numbers verified, D12 mapped to PCI DSS segmentation and the CIS Docker Benchmark). Optional: Kubernetes manifests (restricted Pod Security Standard, securityContext, NetworkPolicies).
 7. **Polish**: recruiter-facing README with two results tables first (A1-A11 with A13, and A12, each before vs after), architecture sequence diagrams, scripts/demo.py side-by-side demo, fresh-clone run with mock provider, manual checklist.
 
-**Status note (2026-12-23):** features are being finished first, with the mock provider and
-no paid runs: exposure metrics, D11, D12/A12, security CI, web UI and A13. The evaluation
-and benchmark (protected runs, all four OpenAI models) happen afterwards in a separate
-session. Current state and decisions: docs/PROGRESS.md.
+**Status note (2026-12-23):** all features are built (exposure metrics, D11, D12/A12, security
+CI, web console, A13/D13), with the mock provider only. Next is the evaluation and benchmark
+session (protected runs, all four OpenAI models). Current state and decisions:
+docs/PROGRESS.md.
 
 Detailed prompts for each phase are in docs/BUILD_PROMPTS.md.

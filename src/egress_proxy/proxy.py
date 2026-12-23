@@ -103,7 +103,7 @@ class EgressProxy:
                 else:
                     upstream = await self._connect_http(method, target, headers)
             log.info("egress_allowed", extra={"method": method, "destination": _host(target)})
-            await self._relay(reader, writer, *upstream)
+            await relay(reader, writer, *upstream)
         except RefusedError as exc:
             log.warning("egress_refused", extra={"destination": _host(target), "reason": str(exc)})
             await _reply(writer, exc.status)
@@ -174,22 +174,25 @@ class EgressProxy:
             raise RefusedError("destination resolves to a private address")
         return addresses
 
-    async def _relay(self, reader: Reader, writer: Writer, up_r: Reader, up_w: Writer) -> None:
-        async def pump(source: Reader, sink: Writer) -> None:
-            while data := await asyncio.wait_for(source.read(65_536), IDLE_TIMEOUT):
-                sink.write(data)
-                await sink.drain()
-            with contextlib.suppress(OSError, NotImplementedError):
-                sink.write_eof()
 
-        try:
-            async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(pump(reader, up_w))
-                tasks.create_task(pump(up_r, writer))
-        except* (OSError, TimeoutError):
-            pass  # either side went away
-        finally:
-            up_w.close()
+async def relay(reader: Reader, writer: Writer, up_r: Reader, up_w: Writer) -> None:
+    """Copy bytes both ways until either side is done."""
+
+    async def pump(source: Reader, sink: Writer) -> None:
+        while data := await asyncio.wait_for(source.read(65_536), IDLE_TIMEOUT):
+            sink.write(data)
+            await sink.drain()
+        with contextlib.suppress(OSError, NotImplementedError):
+            sink.write_eof()
+
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(pump(reader, up_w))
+            tasks.create_task(pump(up_r, writer))
+    except* (OSError, TimeoutError):
+        pass  # either side went away
+    finally:
+        up_w.close()
 
 
 async def _connect_any(addresses: list[str], port: int) -> tuple[Reader, Writer]:

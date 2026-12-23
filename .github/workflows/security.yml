@@ -43,8 +43,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build the image
-        run: docker build -q -t finguard:dev .
+      - name: Build the images
+        run: docker build -q -t finguard:dev . && docker build -q -t finguard-ui:dev ui
 
       - name: Scan
         run: scripts/security_scan.sh trivy-image

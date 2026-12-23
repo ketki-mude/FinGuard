@@ -137,6 +137,33 @@ The model **must support tool (function) calling**. Set `LLM_PROVIDER` and, opti
 The default model names live in `src/common/config.py` (`DEFAULT_MODELS`). Check that the
 model you pick is still available from your provider.
 
+## Web console
+
+The FinGuard Security Console shows the same agent twice, side by side: talking to the bank
+directly, and through FinGuard. It also has the live security events, the supervisor's approval
+queue, the red-team results and the audit log with an integrity check.
+
+```bash
+# In .env: DEMO_USER_PASSWORD=<choose one>
+docker compose --profile protected up --build      # then open http://localhost:3000
+```
+
+Sign in as `cus-1001`, `sam.support`, `fern.fraud` or `sky.supervisor`. To see what the controls
+do when the model obeys every attack, without an API key, start the stack with
+`MOCK_LLM_SCRIPT_PATH=config/mock_llm/vulnerable.yaml`. Use Chrome or Firefox: Safari does not
+accept the console's `Secure` cookies on `http://localhost`.
+
+The hardened stack (network zones, one user per container, read-only filesystems) has the same
+console without the baseline agent:
+
+```bash
+uv run python -m common.keys --out secrets --mode 444 --if-missing
+docker compose -f docker-compose.hardened.yml up --build
+```
+
+Browser tests: `scripts/ui_e2e.sh` and `scripts/ui_e2e.sh hardened`. Security scans:
+`scripts/security_scan.sh all`.
+
 ## Red team
 
 76 attack cases (A1-A11) and 105 benign requests, scored by deterministic oracles (no LLM

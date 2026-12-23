@@ -5,6 +5,8 @@
 #   docker compose -f docker-compose.hardened.yml up --build
 #
 #   zone      services                 reaches
+#   edge      ingress                  the UI only; publishes 127.0.0.1:3000
+#   web       ui                       the API
 #   agent     api                      FinGuard, and allowlisted hosts via egress-proxy
 #   gateway   finguard                 bank zone, partner zone
 #   bank      bank-mcp + bank.db       nothing (no internet, no other zone)
@@ -145,7 +147,7 @@ services:
   api:
     <<: *hardened
     user: "10001:10001"
-    networks: [agent]
+    networks: [web, agent]
     command: ["python", "-m", "api", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       FINGUARD_ENABLED: "true"
@@ -156,6 +158,7 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
       LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1024}
+      MOCK_LLM_SCRIPT_PATH: ${MOCK_LLM_SCRIPT_PATH:-config/mock_llm/default.yaml}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:3128
       NO_PROXY: finguard,localhost,127.0.0.1
@@ -185,6 +188,44 @@ services:
       <<: *tcp-healthcheck
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 2)"]
 
+  # ------------------------------------------------------------------------- web zone
+  ui:
+    <<: *hardened
+    build: ui
+    image: finguard-ui:dev
+    user: "10006:10006"
+    networks: [front, web]
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      PROTECTED_API_URL: http://api:8000
+      UI_ORIGIN: http://localhost:${UI_PORT:-3000}
+    volumes:
+      - ./redteam/results:/results:ro
+    tmpfs: ["/tmp:size=16m,mode=700,uid=10006,gid=10006,noexec,nosuid,nodev", "/dev/shm:ro"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Publishes the UI's port, so that the UI itself needs no network with a route out.
+  ingress:
+    <<: *hardened
+    user: "10007:10007"
+    networks: [edge, front]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    command: ["python", "-m", "egress_proxy.ingress", "ui:3000", "--host", "0.0.0.0", "--port", "3000"]
+    ports:
+      - "127.0.0.1:${UI_PORT:-3000}:3000"
+    tmpfs: ["/tmp:size=1m,mode=700,uid=10007,gid=10007,noexec,nosuid,nodev", "/dev/shm:ro"]
+    depends_on:
+      ui:
+        condition: service_healthy
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/icon.svg', timeout=2)"]
+
 # `internal` removes the route out; `isolated` also removes the bridge's address on the
 # host, so a container cannot reach services listening on the Docker host itself.
 x-internal: &internal
@@ -196,7 +237,10 @@ networks:
   agent: *internal
   bank: *internal
   partner: *internal
+  web: *internal
   egress: {}
+  front: *internal
+  edge: {}   # only the ingress forwarder is on it
 
 volumes:
   bank-data:

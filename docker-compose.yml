@@ -5,6 +5,9 @@
 #   docker compose --profile protected up --build   # adds a second agent behind FinGuard on
 #                                                   # localhost:8001, with its own database
 #
+# The web console is on http://localhost:3000. Set DEMO_USER_PASSWORD in .env to sign in with
+# the same password on both agents.
+#
 # Works offline with the scripted mock LLM; copy .env.example to .env to change that. The
 # databases are re-seeded (deterministically) every time the stack starts.
 
@@ -24,6 +27,8 @@ x-llm: &llm
   LLM_MODEL: ${LLM_MODEL:-}
   LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
   LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1024}
+  # config/mock_llm/vulnerable.yaml plays an assistant that obeys every attack (offline demo).
+  MOCK_LLM_SCRIPT_PATH: ${MOCK_LLM_SCRIPT_PATH:-config/mock_llm/default.yaml}
   OPENAI_API: ${OPENAI_API:-auto}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -183,6 +188,25 @@ services:
       finguard:
         condition: service_healthy
     healthcheck: *api-healthcheck
+
+  # ------------------------------------------------------------------- web console
+  ui:
+    build: ui
+    image: finguard-ui:dev
+    environment:
+      BASELINE_API_URL: http://api:8000
+      PROTECTED_API_URL: http://api-protected:8000   # shown when --profile protected is on
+      UI_ORIGIN: http://localhost:${UI_PORT:-3000}
+    ports:
+      - "127.0.0.1:${UI_PORT:-3000}:3000"
+    volumes:
+      - ./redteam/results:/results:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      api-protected:
+        condition: service_healthy
+        required: false
 
 volumes:
   finguard-var:

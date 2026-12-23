@@ -13,7 +13,7 @@ SEMGREP=semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba
 TRIVY=aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 GITLEAKS=zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 HADOLINT=hadolint/hadolint:v2.17.0-debian@sha256:60a367c4f6679361127a2ab02bf783bbcea8f08bc6abc244416824423861c92b
-IMAGES=${IMAGES:-finguard:dev}
+IMAGES=${IMAGES:-finguard:dev finguard-ui:dev}
 
 trivy() {
   docker run --rm -v "$PWD:/src:ro" -v finguard-trivy-cache:/root/.cache \

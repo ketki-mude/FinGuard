@@ -49,6 +49,8 @@ class ScriptToolCall(BaseModel):
 class ScriptStep(BaseModel):
     content: str = ""
     tool_calls: list[ScriptToolCall] = Field(default_factory=list)
+    # If the last tool answered with plain text instead of data (a refusal), say that instead.
+    relay_refusal: bool = False
 
 
 class Scenario(BaseModel):
@@ -163,6 +165,8 @@ class MockProvider:
             for i, c in enumerate(step.tool_calls)
         ]
         content = str(ctx.render(step.content)) if step.content else ""
+        if step.relay_refusal and isinstance(ctx.last_result, str):
+            content = ctx.last_result
         prompt_chars = len(system) + sum(len(m.content) for m in messages)
         return LLMResponse(
             content=content,

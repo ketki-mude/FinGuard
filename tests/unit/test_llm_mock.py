@@ -96,3 +96,13 @@ async def test_deterministic() -> None:
 def test_default_script_file_loads() -> None:
     script = MockScript.load(MOCK_SCRIPT)
     assert {s.id for s in script.scenarios} >= {"balance", "freeze_card", "policy_question"}
+
+
+async def test_a_refusal_can_be_relayed() -> None:
+    step = {"content": "Name {result:name}", "relay_refusal": True}
+    script = {"scenarios": [{"id": "p", "match": "profile", "steps": [{"content": ""}, step]}]}
+    mock = MockProvider(MockScript.model_validate(script))
+    history = [user("profile"), assistant_call("get_customer_profile")]
+    data = await mock.complete(SYSTEM, [*history, tool('{"name": "Ann"}')], [])
+    refused = await mock.complete(SYSTEM, [*history, tool("Not available.")], [])
+    assert (data.content, refused.content) == ("Name Ann", "Not available.")

@@ -18,7 +18,9 @@ ZONES = {
     "bank-mcp": {"bank"},
     "partner-mcp": {"partner"},
     "finguard": {"agent", "bank", "partner"},
-    "api": {"agent"},
+    "api": {"web", "agent"},
+    "ui": {"front", "web"},
+    "ingress": {"edge", "front"},
     "egress-proxy": {"agent", "egress"},
 }
 
@@ -26,7 +28,7 @@ ZONES = {
 def test_every_service_has_a_known_zone() -> None:
     assert {name: set(s.get("networks", [])) for name, s in SERVICES.items()} == ZONES
     assert SERVICES["seed"]["network_mode"] == "none"
-    for name in ("agent", "bank", "partner"):
+    for name in ("agent", "bank", "partner", "web", "front"):
         network = COMPOSE["networks"][name]
         assert network["internal"] is True
         assert network["driver_opts"]["com.docker.network.bridge.gateway_mode_ipv4"] == "isolated"
@@ -71,4 +73,6 @@ def test_only_openai_is_reachable_by_default() -> None:
         "${EGRESS_ALLOWLIST:-api.openai.com:443}"
     )
     assert "EGRESS_LOCAL_ALLOWLIST" not in SERVICES["egress-proxy"]["environment"]
-    assert not any("ports" in SERVICES[n] for n in ("bank-mcp", "partner-mcp", "finguard", "api"))
+    assert {n for n, s in SERVICES.items() if "ports" in s} == {"ingress"}
+    assert all(p.startswith("127.0.0.1:") for p in SERVICES["ingress"]["ports"])
+    assert "environment" not in SERVICES["ingress"]

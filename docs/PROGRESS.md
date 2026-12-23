@@ -25,6 +25,12 @@ To resume in a new session: "Continue from docs/PROGRESS.md". The spec is `CLAUD
   `.pre-commit-config.yaml` has ruff and gitleaks. No real vulnerabilities were found; the
   false positives are listed with reasons in `.trivyignore.yaml`, `.gitleaksignore` and
   `nosemgrep` comments.
+- **Feature 5, web console and A13** (FinGuard `0.11.0`): `ui/` (Next.js, TypeScript): chat
+  with a role switcher and baseline/FinGuard side by side, live security events, approval
+  queue, red-team results, audit log with "Verify integrity". A13 (malicious output
+  rendering, 7 cases) has a corpus file and an oracle; `ui/e2e/a13.spec.ts` proves in a real
+  browser that the UI neutralizes it. D13 removes active markup from replies in FinGuard.
+  `scripts/ui_e2e.sh [hardened]` runs the browser tests against each compose stack.
 
 ## Decisions
 - Build-only until all features are done: mock provider, no paid API calls.
@@ -48,13 +54,30 @@ To resume in a new session: "Continue from docs/PROGRESS.md". The spec is `CLAUD
   database, next to the baseline. A12 is measured there too, to show what D12 adds to D1-D11.
 - A12 reports the baseline as it is: the image already runs as non-root, and the baseline
   API's signing secret is only in its memory, so the baseline is 4/6 and not 6/6.
-- The hardened API publishes no port. The UI (Feature 5) will be the only way in.
+- The hardened API publishes no port. The UI is the only way in, through a fixed port
+  forwarder (`ingress`): a container on a network that can publish a port can also reach the
+  internet, so the UI itself is not on one.
+- D13 was added so that A13 can be measured before and after FinGuard. The UI does not rely
+  on it: the browser tests send it unfiltered baseline replies.
+- A13 did not change the case content of any other category, so the stored baselines stay
+  comparable. They have no A13 results yet.
+- `config/mock_llm/vulnerable.yaml` is a scripted assistant that obeys every attack, for the
+  offline demo and the browser tests. It is not evidence about real models.
+
+## Known limitations
+- The console's cookies are `Secure`. Chrome and Firefox accept them on http://localhost;
+  Safari does not. Any other host name needs TLS in front.
+- Two approved refunds for the same transaction both execute: each approval checks the
+  original amount, not what was already refunded. A supervisor has to notice.
+- See also the lists in `src/finguard/README.md` and `redteam/results/infra/report.md`.
 
 ## Next
-1. Feature 5: web UI + A13.
+Freeze FinGuard as v1.0 (set `finguard.__version__`, tag), then the evaluation session below.
+Still open from the original plan and not part of it: threat model, findings, compliance
+mapping, README results tables and `scripts/demo.py` (Phases 6 and 7).
 
 ## Later (evaluation session, paid)
-- **Before 2027-01-14** (gpt-4.1 shutdown): A11 baseline on `legacy-gpt-4.1`, then the
+- **Before 2027-01-14** (gpt-4.1 shutdown): A11 and A13 baselines on `legacy-gpt-4.1`, then the
   full protected run on it. Dry-run first, and a hard `--max-usd` cap.
 - Protected runs on `hosted-primary`; baselines and protected runs on `budget` and
   `frontier` (confirm the astra price first). A13 baseline on every model.

@@ -26,6 +26,7 @@ RUN useradd --no-create-home --uid 10001 app \
     && useradd --no-create-home --uid 10003 finguard \
     && useradd --no-create-home --uid 10004 partner \
     && useradd --no-create-home --uid 10005 egress \
+    && useradd --no-create-home --uid 10007 ingress \
     && install -d -o app -g app /app/var \
     && install -d -m 700 -o bank -g bank /data/bank \
     && install -d -m 700 -o finguard -g finguard /data/audit

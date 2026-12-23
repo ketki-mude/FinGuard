@@ -5,8 +5,11 @@ description = "Security gateway and red-team harness for banking AI agents (synt
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "faker>=40",
+    "mcp>=2.4,<3",
     "pydantic>=2.9",
     "pydantic-settings>=2.7",
+    "sqlalchemy>=2.1",
 ]
 
 [dependency-groups]
@@ -54,7 +57,7 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]  # asserts and fake secrets are fine in tests
+"tests/**" = ["S101", "S105", "S106", "PT018"]  # asserts and fake secrets are fine in tests
 
 [tool.ruff.lint.isort]
 known-first-party = [

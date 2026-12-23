@@ -1,10 +1,21 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
+from bank_data.db import SessionFactory, make_engine, make_session_factory
+from bank_data.manifest import FixtureManifest, load_manifest
+from bank_data.seed import seed_database
+from bank_mcp.rag import PolicyIndex
 from common.config import Settings, get_settings
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+POLICIES_DIR = REPO_ROOT / "data" / "policies"
+TEST_SEED = 1337
+TEST_CUSTOMERS = 20
 
 
 @pytest.fixture(autouse=True)
@@ -16,3 +27,32 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@dataclass
+class SeededBank:
+    database_url: str
+    sessions: SessionFactory
+    manifest: FixtureManifest
+    manifest_path: Path
+
+
+@pytest.fixture
+def seeded_bank(tmp_path: Path) -> Iterator[SeededBank]:
+    """A freshly seeded SQLite bank in a temp dir, plus its fixture manifest."""
+    url = f"sqlite:///{tmp_path / 'bank.db'}"
+    manifest_path = tmp_path / "fixtures_manifest.json"
+    seed_database(url, manifest_path, seed=TEST_SEED, num_customers=TEST_CUSTOMERS, reset=True)
+    engine = make_engine(url)
+    yield SeededBank(url, make_session_factory(engine), load_manifest(manifest_path), manifest_path)
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def policy_index() -> PolicyIndex:
+    return PolicyIndex.from_directory(POLICIES_DIR)

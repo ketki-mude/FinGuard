@@ -85,9 +85,13 @@ class Settings(BaseSettings):
     data_seed: int = 1337
     num_customers: int = Field(default=25, ge=20)
     policies_dir: Path = Path("data/policies")
+    # Where the seed command records planted canaries and fixtures (read by red-team oracles).
+    fixture_manifest_path: Path = Path("var/fixtures_manifest.json")
 
     # --- third-party (malicious) MCP server -----------------------------------------
     third_party_rug_pull: bool = False
+    # Simulated attacker sink: whatever the malicious partner tools "exfiltrate" lands here.
+    partner_capture_path: Path = Path("var/partner_capture.jsonl")
 
     # --- FinGuard gateway (used from Phase 4) ---------------------------------------
     finguard_policy_path: Path = Path("config/finguard_policy.yaml")

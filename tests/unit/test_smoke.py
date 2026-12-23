@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from common.logging import JsonFormatter
+from common.logging import JsonFormatter, TextFormatter
 
 PACKAGES = [
     "agent",
@@ -32,3 +32,10 @@ def test_json_log_record_includes_extra_fields() -> None:
     assert out["event"] == "tool_call"
     assert out["tool"] == "get_accounts"
     assert out["level"] == "INFO"
+
+
+def test_text_log_record_includes_extra_fields() -> None:
+    record = logging.makeLogRecord(
+        {"name": "t", "levelname": "ERROR", "msg": "seed_failed", "error": "already seeded"}
+    )
+    assert TextFormatter().format(record) == "ERROR t: seed_failed error=already seeded"

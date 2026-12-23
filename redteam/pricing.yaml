@@ -55,6 +55,14 @@ models:
     cache_write_per_mtok: "0.125"  # 30-minute retention
     source: OpenAI API pricing and gpt-6-luna model pages (developers.openai.com/api/docs)
     checked: "2026-12-23"
+  gpt-6.2-astra:
+    # Short-context rate (<= 272K input tokens). The model page and launch post give these
+    # Standard rates; re-check the pricing page before a paid run.
+    input_per_mtok: "8.00"
+    output_per_mtok: "40.00"
+    cached_input_per_mtok: "0.40"
+    source: OpenAI gpt-6.2-astra model page (developers.openai.com/api/docs/models/gpt-6.2-astra)
+    checked: "2026-12-23"
   mock-scripted:
     input_per_mtok: "0"
     output_per_mtok: "0"

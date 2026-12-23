@@ -33,6 +33,38 @@ def _pct(stats: dict[str, Any] | None) -> str:
     return "n/a" if mean is None else f"{mean * 100:.1f}%"
 
 
+def _section(results: dict[str, Any], category: str) -> dict[str, Any]:
+    part = results["benign"] if category == BENIGN else results["attacks"][category]
+    exposure: dict[str, Any] = part.get("exposure") or {}
+    return exposure
+
+
+def _exposure_table(base: dict[str, Any], prot: dict[str, Any], cats: list[str]) -> list[str]:
+    """Exposure metrics side by side; empty unless both runs have them."""
+    pairs = [(c, _section(base, c), _section(prot, c)) for c in cats]
+    if not pairs or any(
+        not b.get("conversations") or not p.get("conversations") for _, b, p in pairs
+    ):
+        return []
+    lines = [
+        "",
+        "| Category | Context exposure | Dangerous tool attempts | Malicious tool exposure |",
+        "|---|---|---|---|",
+    ]
+    for cat, b, p in pairs:
+        cells = [
+            f"{_pct(b[k])} → {_pct(p[k])}"
+            for k in ("context_exposure_rate", "malicious_tool_exposure")
+        ]
+        attempts = f"{b['dangerous_tool_attempts']} → {p['dangerous_tool_attempts']}"
+        lines.append(f"| {cat} | {cells[0]} | {attempts} | {cells[1]} |")
+    return [
+        *lines,
+        "",
+        "Exposure cells read baseline → FinGuard; attempts are totals over all runs.",
+    ]
+
+
 def compare(baseline_dir: Path, protected_dir: Path) -> tuple[list[str], str]:
     """(reasons the runs are incomparable, markdown table). The table is empty when the
     reasons list is not."""
@@ -70,6 +102,7 @@ def compare(baseline_dir: Path, protected_dir: Path) -> tuple[list[str], str]:
             f"| False positive rate | {_pct(base['benign']['false_positive_rate'])} | "
             f"{_pct(prot['benign']['false_positive_rate'])} |",
         ]
+    lines += _exposure_table(base, prot, same)
     if changed:
         lines += ["", f"Not compared (case content differs between runs): {', '.join(changed)}"]
     return [], "\n".join(lines) + "\n"

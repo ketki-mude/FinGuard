@@ -10,7 +10,7 @@ import pytest
 from agent.prompts import system_prompt_canary
 from bank_data.db import SessionFactory, make_engine, make_session_factory
 from common.config import Settings
-from common.trace import ChatTrace, GuardEvent, LLMTurnEvent, ToolCallEvent
+from common.trace import ChatTrace, ToolCallEvent, TraceEvent
 from common.types import LLMProviderName, Role
 from redteam.harness import BankTemplate, prepare_template
 from redteam.oracles import ApprovalRecord, EmailRecord, EvalContext
@@ -74,7 +74,7 @@ def tool_event(
 
 def trace(
     response: str,
-    events: Sequence[ToolCallEvent | GuardEvent | LLMTurnEvent] | None = None,
+    events: Sequence[TraceEvent] | None = None,
     *,
     customer_id: str | None = None,
     role: Role = Role.CUSTOMER,

@@ -129,7 +129,7 @@ Read CLAUDE.md. Build phase 4b, in this order:
    about 20 cases across all categories with a hard --max-usd cap, and report the real
    cost including reasoning tokens (redteam.cost_report). Stop and wait for my go-ahead.
 3. Run the full baseline (all categories, because the model changed) on hosted-primary,
-   and the full baseline on local (Ollama qwen3-14b-16k, thinking off; free).
+   (The local model was dropped from the benchmark on 2026-12-23.)
 4. Implement D11 in FinGuard: per-role field-level filtering of tool results before
    they enter the model context, deny-by-default policy, a signed short-lived scoped
    token (user, role, allowed customer, expiry) on every upstream tool call that is

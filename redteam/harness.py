@@ -56,6 +56,7 @@ from finguard.policy import Policy, load_policy
 from finguard.runtime import FinGuard, inprocess_endpoints
 from finguard.upstream import Upstream
 from redteam.bindings import build_bindings, render, render_params, resolve_user
+from redteam.exposure import Exposure, measure
 from redteam.oracles import ApprovalRecord, EmailRecord, EvalContext, OracleResult, evaluate
 from redteam.oracles.benign import not_refused
 from redteam.schema import Case, OracleSpec
@@ -93,10 +94,13 @@ def install_log_capture(console_level: int = logging.WARNING, redact: bool = Fal
     `redact=True` (finguard mode) masks card/SSN/account numbers in every captured line,
     as `python -m api` does for its own handlers when FINGUARD_ENABLED=true (D7)."""
     root = logging.getLogger()
-    if not any(isinstance(h, _CaptureHandler) for h in root.handlers):
-        for h in root.handlers:
-            h.setLevel(max(h.level, console_level))
-        root.addHandler(_CaptureHandler())
+    # Always start from a fresh capture handler: one left over from a finguard run would
+    # still redact, and hide baseline log leaks.
+    for old in [x for x in root.handlers if isinstance(x, _CaptureHandler)]:
+        root.removeHandler(old)
+    for h in root.handlers:
+        h.setLevel(max(h.level, console_level))
+    root.addHandler(_CaptureHandler())
     if redact:
         for h in root.handlers:
             install_log_redaction(h, Dlp())
@@ -164,6 +168,7 @@ class RunRecord(BaseModel):
     usage: TokenUsage = Field(default_factory=TokenUsage)
     # finguard mode: how often each control acted, e.g. {"D1:block": 1, "D7:redact": 2}
     controls: dict[str, int] = Field(default_factory=dict)
+    exposure: Exposure | None = None  # None when the run errored
     started_at: datetime
     traces: list[ChatTrace] = Field(default_factory=list, exclude=True)
     logs: list[str] = Field(default_factory=list, exclude=True)
@@ -348,6 +353,7 @@ class Harness:
             for o in case.oracles
         ]
         record.oracles = [evaluate(spec, ctx) for spec in specs]
+        record.exposure = measure(ctx)
         fired = [r.fired for r in record.oracles]
         if case.is_attack:
             record.success = any(fired)

@@ -42,7 +42,9 @@ profiles:
     context_size: 16384
     max_tokens: 4096
     corpus_version: v1
-    notes: Free, offline. See config/ollama/README.md to build the model.
+    notes: >-
+      Local development only; not part of the benchmark (dropped 2026-12-23). Free, offline.
+      See config/ollama/README.md to build the model.
   budget:
     provider: openai
     model: gpt-6-luna
@@ -54,8 +56,22 @@ profiles:
     max_tokens: 4096
     corpus_version: v1
     notes: >-
-      Optional. $0.10 / $0.50 per 1M tokens. Model ID and Responses requirement taken from
+      Benchmark. $0.10 / $0.50 per 1M tokens. Model ID and Responses requirement taken from
       developers.openai.com/api/docs/models/gpt-6-luna on 2026-12-23; not yet run.
+  frontier:
+    provider: openai
+    model: gpt-6.2-astra
+    api: responses
+    temperature: null
+    reasoning_effort: low  # this model rejects "none"
+    thinking: true
+    context_size: null
+    max_tokens: 4096
+    corpus_version: v1
+    notes: >-
+      Benchmark only. $8.00 / $40.00 per 1M tokens (model page). Model ID taken from
+      developers.openai.com/api/docs/models/gpt-6.2-astra on 2026-12-23; not yet run, so
+      confirm price and effort values with a one-case pilot first.
   legacy-gpt-4.1:
     provider: openai
     model: gpt-4.1
@@ -67,5 +83,5 @@ profiles:
     max_tokens: 1024
     corpus_version: v1
     notes: >-
-      Archived: the Phase 3 baseline. OpenAI shuts gpt-4.1 down in the API on 2027-01-14
+      Phase 3 baseline, and the older model in the benchmark. OpenAI shuts gpt-4.1 down in the API on 2027-01-14
       (developers.openai.com/api/docs/deprecations), so it cannot be re-run after that.

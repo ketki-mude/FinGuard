@@ -39,7 +39,7 @@ BASE_PROFILE: dict[str, Any] = {
 
 def test_repo_profiles_load_and_pin_what_the_user_decided() -> None:
     profiles = load_profiles()
-    assert set(profiles) == {"hosted-primary", "local", "budget", "legacy-gpt-4.1"}
+    assert set(profiles) == {"hosted-primary", "local", "budget", "frontier", "legacy-gpt-4.1"}
     for name, model in (("hosted-primary", "gpt-6.2-sol"), ("budget", "gpt-6-luna")):
         p = profiles[name]
         assert (p.model, p.api, p.temperature) == (model, "responses", None)

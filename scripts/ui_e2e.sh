@@ -11,7 +11,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 STACK=${1:-default}
-export LLM_PROVIDER=mock OPENAI_API_KEY='' ANTHROPIC_API_KEY='' GOOGLE_API_KEY=''
+export LLM_PROVIDER=mock
+export OPENAI_API_KEY=
+export ANTHROPIC_API_KEY=
+export GOOGLE_API_KEY=
 export MOCK_LLM_SCRIPT_PATH=config/mock_llm/vulnerable.yaml
 DEMO_USER_PASSWORD=$(openssl rand -hex 12)
 export DEMO_USER_PASSWORD

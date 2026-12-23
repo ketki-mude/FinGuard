@@ -4,3 +4,5 @@
 77fe512e0e61d42b2b90dc024f713dcfa9f7680c:src/finguard/runtime.py:generic-api-key:61
 # A made-up canary value in a unit test:
 ed9e4b4a9fb57d1573a0f57e9f09056a86c2657c:tests/redteam/test_detect.py:generic-api-key:48
+# A line that sets three API key variables to empty strings, to switch paid providers off:
+0534d09f3f4044150bf0fb3c4315886a74ac6c83:scripts/ui_e2e.sh:generic-api-key:14

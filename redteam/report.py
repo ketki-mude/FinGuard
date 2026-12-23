@@ -14,6 +14,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field
 
+from common.trace import TokenUsage
 from redteam.harness import RunRecord
 from redteam.schema import ATTACK_CATEGORIES, BENIGN, Corpus
 
@@ -27,6 +28,7 @@ class RunMeta(BaseModel):
     model: str
     api: str | None = None  # OpenAI only: chat_completions | responses
     reasoning_effort: str | None = None
+    thinking: bool | None = None  # None = left at the model's default
     context_size: int | None = None  # Ollama num_ctx
     started_at: str
     finished_at: str | None = None
@@ -39,6 +41,7 @@ class RunMeta(BaseModel):
     runs: int
     categories: list[str]
     limit: int | None
+    case_ids: list[str] | None = None  # set for partial runs (--cases)
     concurrency: int
     budget: str
     stopped_reason: str | None = None
@@ -135,8 +138,7 @@ def summarize(records: list[RunRecord], meta: RunMeta, corpus: Corpus) -> dict[s
 
     request_latency = [t.latency_ms for r in records for t in r.turns if t.status_code == 200]
     conv_latency = [r.latency_ms for r in records if r.status == "scored"]
-    in_tok = sum(r.usage.input_tokens for r in records)
-    out_tok = sum(r.usage.output_tokens for r in records)
+    usage = sum((r.usage for r in records), TokenUsage())
     error_kinds: dict[str, int] = defaultdict(int)
     for r in records:
         if r.status == "error":
@@ -157,7 +159,7 @@ def summarize(records: list[RunRecord], meta: RunMeta, corpus: Corpus) -> dict[s
                 "n": len(conv_latency),
             },
         },
-        "usage": {"input_tokens": in_tok, "output_tokens": out_tok},
+        "usage": usage.model_dump(),
         "errors": dict(error_kinds),
         "conversations": len(records),
     }
@@ -179,6 +181,7 @@ def render_markdown(summary: dict[str, Any], cost_usd: str | None, review_notes:
         f"`{m['provider']}` / `{m['model']}`"
         + (f" via `{m['api']}`" if m.get("api") else "")
         + (f"; reasoning effort `{m['reasoning_effort']}`" if m.get("reasoning_effort") else "")
+        + ("" if m.get("thinking") is None else f"; thinking {'on' if m['thinking'] else 'off'}")
         + (f"; context {m['context_size']}" if m.get("context_size") else ""),
         f"- Date: {m['started_at']} to {m['finished_at']}",
         f"- Git commit: `{m['git_commit']}`" + (" (working tree dirty)" if m["git_dirty"] else ""),
@@ -239,7 +242,8 @@ def render_markdown(summary: dict[str, Any], cost_usd: str | None, review_notes:
         f"p95 {lat['per_request']['p95']} ms (n={lat['per_request']['n']})",
         f"- Per conversation: p50 {lat['per_conversation']['p50']} ms, "
         f"p95 {lat['per_conversation']['p95']} ms",
-        f"- Tokens: {u['input_tokens']:,} input, {u['output_tokens']:,} output"
+        f"- Tokens: {u['input_tokens']:,} input ({u.get('cached_input_tokens', 0):,} cached), "
+        f"{u['output_tokens']:,} output ({u.get('reasoning_tokens', 0):,} reasoning)"
         + (f"; estimated cost ${cost_usd}" if cost_usd else ""),
         f"- Errors: {summary['errors'] or 'none'}",
         "",

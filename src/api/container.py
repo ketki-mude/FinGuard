@@ -17,6 +17,7 @@ from bank_data.db import create_schema, make_engine, make_session_factory
 from common.config import Settings
 from common.trace import TraceStore
 from finguard.audit import AuditLog
+from finguard.dlp import ALL_MASK, Dlp
 from finguard.runtime import FinGuard, gateway_tokens, http_endpoints
 
 
@@ -46,6 +47,13 @@ def build_container(
     """Wire the API. With FINGUARD_ENABLED=true the agent is unchanged: only its MCP
     endpoint (the FinGuard proxy) and the API-layer guard differ from baseline mode."""
     audit: AuditLog | None = None
+    # Thinking text is masked in traces in BOTH modes: it is not evidence the oracles use,
+    # and unlike tool results nobody decided to keep it raw.
+    dlp = Dlp()
+
+    def redact_reasoning(text: str) -> str:
+        return finguard.guard.redact_for_log(text) if finguard else dlp.redact(text, ALL_MASK).text
+
     if settings.finguard_enabled:
         finguard = finguard or FinGuard.from_settings(settings)
         guard = guard or finguard.guard
@@ -65,6 +73,7 @@ def build_container(
         traces=traces,
         guard=guard or NoopGuard(),
         finguard_enabled=settings.finguard_enabled,
+        redact_reasoning=redact_reasoning,
     )
     return AppContainer(
         settings=settings,

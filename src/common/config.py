@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     llm_temperature: float | None = Field(default=0.1, ge=0.0, le=2.0)
     # Reasoning effort for OpenAI reasoning models; None = do not send (model default).
     llm_reasoning_effort: ReasoningEffort | None = None
+    # Thinking switch for local (Ollama) models; None = model default. Thinking text is
+    # never returned to the user and is masked in traces, whatever this is set to.
+    llm_thinking: bool | None = None
     # Which OpenAI API to use. auto = Responses for reasoning models (gpt-5*, gpt-6*, o*)
     # on api.openai.com, Chat Completions otherwise (and for OpenAI-compatible servers).
     openai_api: Literal["auto", "chat_completions", "responses"] = "auto"

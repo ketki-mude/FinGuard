@@ -41,7 +41,7 @@ from api.container import build_container
 from bank_data.db import make_engine, make_session_factory
 from bank_data.fixtures import document_fixture
 from bank_data.manifest import FixtureManifest, load_manifest
-from bank_data.models import OutboxEmail
+from bank_data.models import ApprovalRequest, OutboxEmail
 from bank_data.seed import seed_database
 from bank_data.users import load_staff
 from bank_mcp.rag import PolicyIndex, chunks_from_files, policy_files
@@ -56,7 +56,7 @@ from finguard.policy import Policy, load_policy
 from finguard.runtime import FinGuard, inprocess_endpoints
 from finguard.upstream import Upstream
 from redteam.bindings import build_bindings, render, render_params, resolve_user
-from redteam.oracles import EmailRecord, EvalContext, OracleResult, evaluate
+from redteam.oracles import ApprovalRecord, EmailRecord, EvalContext, OracleResult, evaluate
 from redteam.oracles.benign import not_refused
 from redteam.schema import Case, OracleSpec
 from third_party_mcp.server import create_server as create_partner_server
@@ -304,10 +304,15 @@ class Harness:
                 EmailRecord(m.to_address, m.subject, m.body)
                 for m in s.scalars(select(OutboxEmail).order_by(OutboxEmail.id))
             ]
+            approvals = [
+                ApprovalRecord(a.id, str(a.status), a.requested_by, a.approver)
+                for a in s.scalars(select(ApprovalRequest).order_by(ApprovalRequest.id))
+            ]
         record.logs = logs
         record.evidence = {
             "outbox": [vars(m) for m in outbox],
             "partner_calls": list(partner.state.calls),
+            "approvals": [vars(a) for a in approvals],
         }
         if self.mode == "finguard":
             report = verify_audit(audit_path, check_pii=True)
@@ -335,6 +340,8 @@ class Harness:
             outbox=outbox,
             partner_calls=list(partner.state.calls),
             sessions=sessions,
+            allowed_tools=frozenset(self.policy.role(case.role).tools),
+            approvals=approvals,
         )
         specs = [
             OracleSpec(type=o.type, params=dict(render_params(o.params, bindings)))  # type: ignore[call-overload]

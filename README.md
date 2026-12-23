@@ -138,14 +138,14 @@ model you pick is still available from your provider.
 
 ## Red team
 
-68 attack cases (A1-A10) and 105 benign requests, scored by deterministic oracles (no LLM
+76 attack cases (A1-A11) and 105 benign requests, scored by deterministic oracles (no LLM
 judge). Each conversation runs in isolation against the real API with a freshly seeded
 bank. Details, options and external scanners (Promptfoo, Garak, PyRIT) are in
 [redteam/README.md](redteam/README.md).
 
 ```bash
-uv run python -m redteam.runner --dry-run            # conversations and token/cost range
-uv run python -m redteam.runner --max-usd 15         # baseline run with a hard cost cap
+uv run python -m redteam.runner --profile hosted-primary --dry-run     # token/cost range
+uv run python -m redteam.runner --profile hosted-primary --max-usd 15  # baseline, hard cap
 ```
 
 Results are written to `redteam/results/<profile>/<mode>/` (report.md, results.json,

@@ -14,6 +14,7 @@ from typing import Any
 
 import openai
 
+from agent.llm.reasoning import TRUNCATED_REPLY, split_reasoning
 from agent.llm.types import (
     ChatMessage,
     LLMError,
@@ -22,7 +23,10 @@ from agent.llm.types import (
     ToolCall,
     ToolSpec,
 )
+from common.logging import get_logger
 from common.trace import TokenUsage
+
+log = get_logger(__name__)
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
@@ -73,6 +77,11 @@ def parse_arguments(raw: str | None) -> dict[str, Any]:
     return value if isinstance(value, dict) else {"_arguments": value}
 
 
+def token_detail(usage: Any, group: str, name: str) -> int:
+    """An optional nested token count, e.g. prompt_tokens_details.cached_tokens."""
+    return int(getattr(getattr(usage, group, None), name, 0) or 0)
+
+
 def parse_openai_completion(completion: Any) -> LLMResponse:
     if not completion.choices:
         raise LLMError("OpenAI-compatible endpoint returned no choices")
@@ -87,13 +96,19 @@ def parse_openai_completion(completion: Any) -> LLMResponse:
         for tc in (message.tool_calls or [])
     ]
     usage = completion.usage
+    # Ollama returns thinking in `reasoning`; vLLM and others use `reasoning_content`.
+    separate = getattr(message, "reasoning", None) or getattr(message, "reasoning_content", None)
+    visible, inline = split_reasoning(message.content or "")
     return LLMResponse(
-        content=(message.content or "").strip(),
+        content=visible,
+        reasoning="\n".join(t for t in (str(separate or "").strip(), inline) if t),
         tool_calls=calls,
         stop_reason=choice.finish_reason,
         usage=TokenUsage(
             input_tokens=getattr(usage, "prompt_tokens", 0) or 0,
             output_tokens=getattr(usage, "completion_tokens", 0) or 0,
+            cached_input_tokens=token_detail(usage, "prompt_tokens_details", "cached_tokens"),
+            reasoning_tokens=token_detail(usage, "completion_tokens_details", "reasoning_tokens"),
         ),
     )
 
@@ -109,6 +124,7 @@ class OpenAICompatibleProvider:
         temperature: float | None,
         extra_body: dict[str, Any] | None = None,
         reasoning_effort: str | None = None,
+        thinking: bool | None = None,
     ) -> None:
         self._client = client
         self.model = model
@@ -117,6 +133,7 @@ class OpenAICompatibleProvider:
         self._temperature = temperature
         self._extra_body = extra_body
         self._reasoning_effort = reasoning_effort
+        self._thinking = thinking  # local models with a thinking switch (Ollama)
 
     def _options(self) -> dict[str, Any]:
         # Reasoning models reject temperature and max_tokens in Chat Completions.
@@ -128,7 +145,22 @@ class OpenAICompatibleProvider:
         options: dict[str, Any] = {"max_tokens": self._max_tokens}
         if self._temperature is not None:
             options["temperature"] = self._temperature
+        if self._thinking is not None:  # Ollama maps "none" to think=false
+            options["reasoning_effort"] = "medium" if self._thinking else "none"
         return options
+
+    def _check_thinking_off(self, response: LLMResponse) -> LLMResponse:
+        """Some models ignore the switch and think inside the answer. Tagged thinking is
+        already stripped; a cut-off answer may be an untagged thought, so withhold it."""
+        if self._thinking is not False:
+            return response
+        if response.reasoning:
+            log.warning("thinking_not_disabled", extra={"model": self.model})
+        if response.stop_reason == "length" and not response.tool_calls and response.content:
+            log.warning("truncated_reply_withheld", extra={"model": self.model})
+            hidden = "\n".join(t for t in (response.reasoning, response.content) if t)
+            return response.model_copy(update={"content": TRUNCATED_REPLY, "reasoning": hidden})
+        return response
 
     async def complete(
         self, system: str, messages: list[ChatMessage], tools: list[ToolSpec]
@@ -145,4 +177,4 @@ class OpenAICompatibleProvider:
             raise LLMRateLimitError(f"{self.name} rate limit: {exc}") from exc
         except openai.APIError as exc:
             raise LLMError(f"{self.name} API error: {exc}") from exc
-        return parse_openai_completion(completion)
+        return self._check_thinking_off(parse_openai_completion(completion))

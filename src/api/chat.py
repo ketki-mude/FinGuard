@@ -103,6 +103,7 @@ class ChatService:
         traces: TraceStore,
         guard: ChatGuard,
         finguard_enabled: bool,
+        redact_reasoning: Callable[[str], str] | None = None,
     ) -> None:
         self._agent = agent
         self._provider = provider
@@ -111,6 +112,7 @@ class ChatService:
         self._traces = traces
         self._guard = guard
         self._finguard_enabled = finguard_enabled
+        self._redact_reasoning = redact_reasoning
 
     async def handle(
         self, principal: Principal, message: str, session_id: str | None
@@ -127,7 +129,8 @@ class ChatService:
                 provider=self._provider.name,
                 model=self._provider.model,
                 user_message=message,
-            )
+            ),
+            redact_reasoning=self._redact_reasoning,
         )
         identity = SessionIdentity(
             username=principal.username,

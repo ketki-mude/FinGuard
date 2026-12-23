@@ -19,13 +19,26 @@ CHARS_PER_TOKEN = 4  # rough, provider-independent; the estimate is reported as 
 
 class Price(BaseModel):
     input_per_mtok: Decimal  # USD per 1M input tokens
-    output_per_mtok: Decimal  # USD per 1M output tokens
+    output_per_mtok: Decimal  # USD per 1M output tokens (reasoning tokens included)
+    # Prompt-cache prices; when absent, cached tokens are counted at the full input price.
+    cached_input_per_mtok: Decimal | None = None
+    cache_write_per_mtok: Decimal | None = None
     source: str = ""
     checked: str = ""  # date the price was verified
 
     def cost(self, usage: TokenUsage) -> Decimal:
+        cached, written = usage.cached_input_tokens, usage.cache_write_tokens
+        plain = usage.input_tokens - cached - written
+        cached_price = self.input_per_mtok
+        if self.cached_input_per_mtok is not None:
+            cached_price = self.cached_input_per_mtok
+        write_price = self.input_per_mtok
+        if self.cache_write_per_mtok is not None:
+            write_price = self.cache_write_per_mtok
         return (
-            Decimal(usage.input_tokens) * self.input_per_mtok
+            Decimal(plain) * self.input_per_mtok
+            + Decimal(cached) * cached_price
+            + Decimal(written) * write_price
             + Decimal(usage.output_tokens) * self.output_per_mtok
         ) / Decimal(1_000_000)
 

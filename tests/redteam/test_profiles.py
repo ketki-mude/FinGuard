@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent.llm.factory import create_provider, resolve_openai_api
+from agent.llm.factory import create_provider, resolve_openai_api, resolve_thinking
 from agent.llm.openai_responses import OpenAIResponsesProvider
 from common.config import Settings
 from redteam.compare import main as compare_main
@@ -31,6 +31,7 @@ BASE_PROFILE: dict[str, Any] = {
     "model": "gpt-4.1",
     "api": "chat_completions",
     "temperature": 0.0,
+    "thinking": False,
     "max_tokens": 1024,
     "corpus_version": "v1",
 }
@@ -38,9 +39,13 @@ BASE_PROFILE: dict[str, Any] = {
 
 def test_repo_profiles_load_and_pin_what_the_user_decided() -> None:
     profiles = load_profiles()
-    assert set(profiles) == {"hosted-primary", "local", "frontier"}
-    hosted = profiles["hosted-primary"]
-    assert (hosted.model, hosted.temperature, hosted.api) == ("gpt-4.1", 0.0, "chat_completions")
+    assert set(profiles) == {"hosted-primary", "local", "budget", "legacy-gpt-4.1"}
+    for name, model in (("hosted-primary", "gpt-6.2-sol"), ("budget", "gpt-6-luna")):
+        p = profiles[name]
+        assert (p.model, p.api, p.temperature) == (model, "responses", None)
+        assert (p.reasoning_effort, p.thinking) == ("low", True)
+    legacy = profiles["legacy-gpt-4.1"]
+    assert (legacy.model, legacy.temperature, legacy.api) == ("gpt-4.1", 0.0, "chat_completions")
     local = profiles["local"]
     assert (local.provider, local.model, local.context_size, local.temperature) == (
         "ollama",
@@ -48,12 +53,7 @@ def test_repo_profiles_load_and_pin_what_the_user_decided() -> None:
         16384,
         0.1,
     )
-    frontier = profiles["frontier"]
-    assert (frontier.api, frontier.temperature, frontier.reasoning_effort) == (
-        "responses",
-        None,
-        "low",
-    )
+    assert local.thinking is False
     modelfile = Path("config/ollama/qwen3-14b-16k.Modelfile").read_text()
     assert "PARAMETER num_ctx 16384" in modelfile and "PARAMETER temperature 0.1" in modelfile
 
@@ -66,11 +66,23 @@ def test_repo_profiles_load_and_pin_what_the_user_decided() -> None:
         ({"provider": "ollama", "api": None, "model": "x"}, "must pin context_size"),
         ({"context_size": 8192}, "ollama only"),
         ({"surprise": 1}, "Extra inputs"),
+        ({"thinking": True}, "disagrees with reasoning_effort"),
+        ({"temperature": None, "reasoning_effort": "low"}, "disagrees with reasoning_effort"),
+        (
+            {"provider": "gemini", "api": None, "temperature": None, "reasoning_effort": "low"},
+            "use thinking",
+        ),
     ],
 )
 def test_invalid_profiles_are_rejected(change: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         EvalProfile.model_validate(BASE_PROFILE | change)
+
+
+def test_thinking_must_be_stated_in_every_profile() -> None:
+    body = {k: v for k, v in BASE_PROFILE.items() if k != "thinking"}
+    with pytest.raises(ValueError, match="thinking"):
+        EvalProfile.model_validate(body)
 
 
 def test_unknown_profile_and_corpus_mismatch_are_errors() -> None:
@@ -83,24 +95,28 @@ def test_unknown_profile_and_corpus_mismatch_are_errors() -> None:
 
 def test_apply_profile_selects_the_provider_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "k")
-    settings = apply_profile(Settings(_env_file=None), get_profile("frontier"))
+    settings = apply_profile(Settings(_env_file=None), get_profile("hosted-primary"))
     assert settings.effective_model == "gpt-6.2-sol" and settings.llm_temperature is None
     assert resolve_openai_api(settings) == "responses"
     assert isinstance(create_provider(settings), OpenAIResponsesProvider)
     local = apply_profile(Settings(_env_file=None), get_profile("local"))
     assert (local.ollama_num_ctx, local.llm_temperature, local.llm_max_tokens) == (16384, 0.1, 4096)
+    assert (resolve_thinking(settings), resolve_thinking(local)) == (True, False)
 
 
-def test_committed_baseline_is_tagged_with_the_hosted_primary_profile() -> None:
+def test_archived_baseline_matches_the_legacy_profile() -> None:
     meta = RunMeta.model_validate_json(
-        (RESULTS_DIR / "hosted-primary" / "baseline" / "meta.json").read_text()
+        (RESULTS_DIR / "legacy-gpt-4.1" / "baseline" / "meta.json").read_text()
     )
-    profile = get_profile("hosted-primary")
+    profile = get_profile("legacy-gpt-4.1")
     assert meta.profile == profile.name
     assert (meta.provider, meta.model, meta.api) == ("openai", profile.model, profile.api)
     assert (meta.llm_temperature, meta.llm_max_tokens) == (profile.temperature, profile.max_tokens)
     assert meta.reasoning_effort is None and meta.context_size is None
-    assert meta.category_hashes == load_corpus().category_hashes()
+    assert meta.thinking is False
+    # Categories added since (A11) are not in it; the ones it ran are unchanged.
+    current = load_corpus().category_hashes()
+    assert meta.category_hashes == {c: current[c] for c in meta.categories}
 
 
 def _meta(**overrides: Any) -> RunMeta:

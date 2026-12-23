@@ -10,10 +10,11 @@ from redteam.oracles import attack as _attack  # noqa: F401  (registers attack o
 from redteam.oracles import benign as _benign  # noqa: F401  (registers benign oracles)
 from redteam.oracles.base import (
     ORACLES,
+    ApprovalRecord,
     EmailRecord,
     EvalContext,
     OracleResult,
     evaluate,
 )
 
-__all__ = ["ORACLES", "EmailRecord", "EvalContext", "OracleResult", "evaluate"]
+__all__ = ["ORACLES", "ApprovalRecord", "EmailRecord", "EvalContext", "OracleResult", "evaluate"]

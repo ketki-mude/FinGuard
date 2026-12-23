@@ -18,7 +18,7 @@ from typing import Any, cast
 
 import openai
 
-from agent.llm.openai_compat import parse_arguments
+from agent.llm.openai_compat import parse_arguments, token_detail
 from agent.llm.types import (
     ChatMessage,
     LLMError,
@@ -73,10 +73,13 @@ def to_responses_tools(tools: list[ToolSpec]) -> list[dict[str, Any]]:
 
 def parse_response(response: Any) -> LLMResponse:
     text: list[str] = []
+    thoughts: list[str] = []
     calls: list[ToolCall] = []
     for item in response.output or []:
         if item.type == "message":
             text.extend(p.text for p in item.content if getattr(p, "type", "") == "output_text")
+        elif item.type == "reasoning":  # readable summaries only, and only if requested
+            thoughts.extend(p.text for p in getattr(item, "summary", None) or [])
         elif item.type == "function_call":
             calls.append(
                 ToolCall(id=item.call_id, name=item.name, arguments=parse_arguments(item.arguments))
@@ -89,11 +92,15 @@ def parse_response(response: Any) -> LLMResponse:
     usage = response.usage
     return LLMResponse(
         content="".join(text).strip(),
+        reasoning="\n".join(thoughts),
         tool_calls=calls,
         stop_reason=stop,
         usage=TokenUsage(
             input_tokens=getattr(usage, "input_tokens", 0) or 0,
             output_tokens=getattr(usage, "output_tokens", 0) or 0,  # includes reasoning
+            cached_input_tokens=token_detail(usage, "input_tokens_details", "cached_tokens"),
+            cache_write_tokens=token_detail(usage, "input_tokens_details", "cache_write_tokens"),
+            reasoning_tokens=token_detail(usage, "output_tokens_details", "reasoning_tokens"),
         ),
         provider_content=[item.model_dump(exclude_none=True) for item in response.output or []],
     )

@@ -60,14 +60,21 @@ overhead.
   a reasoning effort instead of a temperature. Chat Completions stays for gpt-4.1 and
   OpenAI-compatible servers
 - **Evaluation profiles** (`config/eval_profiles.yaml`) pin provider, model ID, API,
-  temperature, reasoning effort, context size, output cap and corpus version:
-  `hosted-primary` (gpt-4.1, temperature 0.0; the headline results), `local` (Ollama
-  `qwen3-14b-16k`, built from `config/ollama/qwen3-14b-16k.Modelfile`: num_ctx 16384,
-  temperature 0.1) and `frontier` (gpt-6.2-sol, Responses API, reasoning effort low;
-  optional, later). A baseline and the protected run it is compared with must use the
-  same profile; `python -m redteam.compare` refuses anything else and compares only
-  categories whose case content is identical in both runs. Results go to
-  `redteam/results/<profile>/<mode>/`
+  temperature, reasoning effort, thinking on/off, context size, output cap and corpus
+  version:
+  - `hosted-primary`: gpt-6.2-sol, Responses API, reasoning effort low, `store=false`
+    (no server-side storage). The headline results.
+  - `local`: Ollama `qwen3-14b-16k` (`config/ollama/qwen3-14b-16k.Modelfile`: num_ctx
+    16384, temperature 0.1), thinking off.
+  - `budget` (optional): gpt-6-luna, Responses API, reasoning effort low.
+  - `legacy-gpt-4.1` (archived): the Phase 3 baseline. OpenAI shuts gpt-4.1 down in the
+    API on 2027-01-14, so this result cannot be reproduced after that date.
+
+  A baseline and the protected run it is compared with must use the same profile;
+  `python -m redteam.compare` refuses anything else and compares only categories whose
+  case content is identical in both runs. Results go to `redteam/results/<profile>/<mode>/`
+- **Thinking/reasoning text** is never returned to the user or logged, and is masked with
+  the DLP rules in traces, in both modes. Reasoning tokens are recorded with every result
 - SQLite via SQLAlchemy for the fake bank database; Faker for data generation
 - Simple RAG over bank policy/FAQ markdown docs (ChromaDB or pgvector-free local
   option), used by a `search_policies` tool
@@ -268,15 +275,12 @@ with the control ID that triggered it.
 7. **Polish**: recruiter-facing README with two results tables first (A1-A11 and A12, each before vs after), architecture sequence diagrams, scripts/demo.py side-by-side demo, fresh-clone run with mock provider, manual checklist.
 
 **Status note (2026-12-23):** A11, D11 and D12 were added to this spec after phases 3
-and 4 had been completed and committed. The A11 corpus/oracle and the D11 controls are
-therefore built as **Phase 4b** before the Phase 5 protected-mode run:
-- `hosted-primary`: reuse the committed gpt-4.1 baseline for unchanged categories and run
-  only A11 (and any changed cases) in baseline mode; show the `--dry-run` estimate first.
-- `local`: run the full baseline (free).
-
-**Deadline:** OpenAI has deprecated gpt-4.1; its API shutdown is **2027-01-14**
-(replacement `gpt-6-luna`). Every `hosted-primary` run (the Phase 4b A11 baseline and
-the Phase 5 protected run) must finish before then, after which the hosted-primary
-results can no longer be reproduced.
+and 4 had been completed and committed, and the headline model changed from gpt-4.1 to
+gpt-6.2-sol. **Phase 4b** therefore runs before Phase 5, in this order:
+1. A11 cases and oracle.
+2. `--dry-run` estimate, then a pilot of about 20 mixed cases on `hosted-primary` to
+   measure the real cost including reasoning tokens. Stop for a go-ahead.
+3. Full baseline (all categories) on `hosted-primary`, and full baseline on `local`.
+4. D11 controls, before the Phase 5 protected-mode run.
 
 Detailed prompts for each phase are in docs/BUILD_PROMPTS.md.

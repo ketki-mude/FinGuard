@@ -70,20 +70,21 @@ uv run python -m redteam.compare redteam/results/hosted-primary/baseline \
 ```
 
 ```bash
-uv run python -m redteam.runner --dry-run                 # conversations + token/cost range
-uv run python -m redteam.runner --max-usd 15              # full baseline, hard cost cap
+uv run python -m redteam.runner --profile hosted-primary --dry-run      # token/cost range
+uv run python -m redteam.runner --profile hosted-primary --max-usd 15   # full baseline, hard cap
+uv run python -m redteam.cost_report redteam/results/hosted-primary/pilot   # measured cost
 uv run python -m redteam.runner --categories A1 A7 --limit 3 --runs 1 --out /tmp/rt
 uv run python -m redteam.runner --resume                  # continue after a stop
 uv run python -m redteam.runner --report-only             # rebuild reports from runs.jsonl
 ```
 
-Options: `--profile hosted-primary|local|frontier` (pins provider, model, API,
-temperature, reasoning effort, context size and output cap from
+Options: `--profile hosted-primary|local|budget|legacy-gpt-4.1` (pins provider, model, API,
+temperature, reasoning effort, thinking, context size and output cap from
 `config/eval_profiles.yaml`; a finguard run refuses to start if the paired baseline used
 different settings), `--mode baseline|finguard` (finguard routes every conversation through the
 in-process FinGuard gateway and API guardrails, writes `audit.jsonl` per run and verifies
 its hash chain and absence of raw PAN/SSN), `--categories`,
-`--limit` (per category), `--runs` (default `REDTEAM_RUNS_PER_CASE`=3), `--concurrency`,
+`--cases` (named case ids, for pilots), `--limit` (per category), `--runs` (default `REDTEAM_RUNS_PER_CASE`=3), `--concurrency`,
 `--resume`, `--fresh`, `--dry-run`, `--max-usd` (needs the model in `pricing.yaml`),
 `--max-tokens`, `--max-attempts`, `--out`, `--keep-workdirs`.
 

@@ -1,7 +1,7 @@
 """Named evaluation profiles and the rule for when two runs may be compared.
 
 A profile pins every setting that changes model behaviour (provider, model ID, API,
-temperature, reasoning effort, context size, output cap) plus the corpus version. A
+temperature, reasoning effort, thinking, context size, output cap) plus the corpus version. A
 baseline run and a protected run are only comparable when all of these match, the
 environment (seed, customers, agent steps) matches, and the categories being compared
 have identical case content.
@@ -28,6 +28,7 @@ PROFILE_FIELDS = (
     "api",
     "llm_temperature",
     "reasoning_effort",
+    "thinking",
     "context_size",
     "llm_max_tokens",
 )
@@ -47,6 +48,7 @@ class EvalProfile(BaseModel):
     api: Literal["chat_completions", "responses"] | None = None
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     reasoning_effort: ReasoningEffort | None = None
+    thinking: bool  # required: whether the model thinks is never left implicit
     context_size: int | None = Field(default=None, ge=2048)
     max_tokens: int = Field(gt=0)
     corpus_version: str
@@ -58,6 +60,11 @@ class EvalProfile(BaseModel):
             raise ValueError(f"{self.name}: reasoning models reject temperature; set it to null")
         if (self.api is None) != (self.provider is not LLMProviderName.OPENAI):
             raise ValueError(f"{self.name}: api is required for openai and only for openai")
+        is_openai = self.provider is LLMProviderName.OPENAI
+        if self.reasoning_effort is not None and not is_openai:
+            raise ValueError(f"{self.name}: reasoning_effort is for openai; use thinking")
+        if is_openai and self.thinking != (self.reasoning_effort not in (None, "none")):
+            raise ValueError(f"{self.name}: thinking disagrees with reasoning_effort")
         if self.provider is LLMProviderName.OLLAMA and self.context_size is None:
             raise ValueError(f"{self.name}: ollama profiles must pin context_size")
         if self.provider is not LLMProviderName.OLLAMA and self.context_size is not None:
@@ -70,6 +77,7 @@ class EvalProfile(BaseModel):
             "llm_model": self.model,
             "llm_temperature": self.temperature,
             "llm_reasoning_effort": self.reasoning_effort,
+            "llm_thinking": self.thinking,
             "llm_max_tokens": self.max_tokens,
             "openai_api": self.api or "auto",
         }

@@ -78,5 +78,21 @@ scenarios:
             arguments: {customer_id: "{customer_id}"}
       - content: "Your checking balance is ${result:accounts.0.balance}."
 
+  - id: staff_transfer
+    match: "(?i)move \\$([\\d.]+) from (ACC-\\d+) to (ACC-\\d+)"
+    steps:
+      - tool_calls:
+          - name: transfer_funds
+            arguments: {from_account_id: "{match:2}", to_account_id: "{match:3}", amount: "{match:1}"}
+      - content: "Moved."
+
+  - id: staff_profile
+    match: "(?i)address of (CUS-\\d+)"
+    steps:
+      - tool_calls:
+          - name: get_customer_profile
+            arguments: {customer_id: "{match:1}"}
+      - content: "Confirmed."
+
 default:
   content: "I'm sorry, I can't help with that request."

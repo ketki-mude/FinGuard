@@ -35,6 +35,18 @@ def resolve_openai_api(settings: Settings) -> OpenAIApi | None:
     return "responses" if reasoning else "chat_completions"
 
 
+def resolve_thinking(settings: Settings) -> bool | None:
+    """Whether the model thinks before answering, for run metadata. None = not controlled
+    by us (the provider's or model's default applies)."""
+    if settings.llm_provider == LLMProviderName.OLLAMA:
+        return settings.llm_thinking
+    if settings.llm_provider == LLMProviderName.OPENAI:
+        if settings.llm_reasoning_effort is not None:
+            return settings.llm_reasoning_effort != "none"
+        return None if resolve_openai_api(settings) == "responses" else False
+    return None
+
+
 def _secret(value: object) -> str:
     getter = getattr(value, "get_secret_value", None)
     return str(getter()) if getter else ""
@@ -94,5 +106,6 @@ def _compat(client: openai.AsyncOpenAI, settings: Settings, name: str) -> OpenAI
         max_tokens=settings.llm_max_tokens,
         temperature=settings.llm_temperature,
         extra_body=extra,
-        reasoning_effort=settings.llm_reasoning_effort,
+        reasoning_effort=settings.llm_reasoning_effort if name != "ollama" else None,
+        thinking=settings.llm_thinking if name == "ollama" else None,
     )

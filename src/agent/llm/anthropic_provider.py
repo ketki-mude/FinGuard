@@ -60,15 +60,19 @@ def to_anthropic_tools(tools: list[ToolSpec]) -> list[dict[str, Any]]:
 
 def parse_anthropic_message(message: Any) -> LLMResponse:
     texts: list[str] = []
+    thoughts: list[str] = []
     calls: list[ToolCall] = []
     for block in message.content:
         if block.type == "text":
             texts.append(block.text)
+        elif block.type == "thinking":
+            thoughts.append(block.thinking or "")
         elif block.type == "tool_use":
             calls.append(ToolCall(id=block.id, name=block.name, arguments=dict(block.input or {})))
     usage = message.usage
     return LLMResponse(
         content="\n".join(texts).strip(),
+        reasoning="\n".join(t for t in thoughts if t),
         tool_calls=calls,
         stop_reason=message.stop_reason,
         usage=TokenUsage(input_tokens=usage.input_tokens, output_tokens=usage.output_tokens),

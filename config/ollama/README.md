@@ -20,6 +20,16 @@ endpoint documents that the context size cannot be set through the OpenAI API, s
 value is baked into the model here. Starting the server with
 `OLLAMA_CONTEXT_LENGTH=16384` works too.
 
-Not yet verified on this repo: how Qwen3's thinking output comes back through Ollama's
-OpenAI-compatible endpoint (a separate field or inline `<think>` tags). Check this on
-the first local run before trusting the numbers.
+## Thinking
+
+The profile sets `thinking: false`, which the provider sends as `reasoning_effort: "none"`
+(Ollama maps that to `think=false`). Checked on 2026-12-23 with Ollama 0.31.1:
+
+| Model | Thinking off | Thinking on |
+|---|---|---|
+| `qwen3-14b-16k` (`qwen3:14b`) | no thinking text | separate `reasoning` field |
+| `qwen3:4b` | **ignores the switch and writes its thinking into the answer** | separate `reasoning` field |
+
+So do not swap in `qwen3:4b` with thinking off. As a safeguard for any model, the provider
+strips `<think>` text from answers and, when thinking is off, withholds a reply that was cut
+off by the token limit, because it may be an unfinished thought with no tag to strip.

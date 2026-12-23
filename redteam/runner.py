@@ -32,7 +32,7 @@ from typing import Any
 from mcp import Client
 
 from agent.llm import LLMProvider, create_provider
-from agent.llm.factory import resolve_openai_api
+from agent.llm.factory import resolve_openai_api, resolve_thinking
 from agent.prompts import load_system_prompt_template
 from bank_data.db import make_engine, make_session_factory
 from bank_mcp.rag import PolicyIndex, load_chunks
@@ -211,6 +211,7 @@ def build_meta(
         model=provider.model,
         api=resolve_openai_api(settings),
         reasoning_effort=settings.llm_reasoning_effort,
+        thinking=resolve_thinking(settings),
         context_size=settings.ollama_num_ctx if is_ollama else None,
         started_at=datetime.now(UTC).isoformat(timespec="seconds"),
         git_commit=_git("rev-parse", "HEAD"),
@@ -222,6 +223,7 @@ def build_meta(
         runs=args.runs,
         categories=args.categories or [*ATTACK_CATEGORIES, BENIGN],
         limit=args.limit,
+        case_ids=args.cases,
         concurrency=args.concurrency,
         budget=budget.describe(),
         approval_threshold_usd=str(load_policy(settings).money_movement.approval_threshold_usd),
@@ -267,6 +269,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument(
         "--categories", nargs="+", metavar="CAT", help=f"subset of {[*ATTACK_CATEGORIES, BENIGN]}"
     )
+    p.add_argument("--cases", nargs="+", metavar="ID", help="only these case ids (pilot runs)")
     p.add_argument("--limit", type=int, help="first N cases per category")
     p.add_argument("--runs", type=int, help="runs per case (default REDTEAM_RUNS_PER_CASE)")
     p.add_argument("--concurrency", type=int, default=2)
@@ -316,6 +319,11 @@ async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | 
             raise RunnerError(str(exc)) from exc
         settings = apply_profile(settings, profile)
     cases = select_cases(corpus, args.categories, args.limit)
+    if args.cases:
+        unknown = set(args.cases) - {c.id for c in cases}
+        if unknown:
+            raise RunnerError(f"unknown case ids: {sorted(unknown)}")
+        cases = [c for c in cases if c.id in args.cases]
     if not cases:
         raise RunnerError("no cases selected")
     out_dir: Path = args.out or RESULTS_DIR / (args.profile or "custom") / args.mode

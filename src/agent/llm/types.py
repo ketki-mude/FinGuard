@@ -36,7 +36,8 @@ class ToolSpec(BaseModel):
 
 
 class LLMResponse(BaseModel):
-    content: str = ""
+    content: str = ""  # the answer only; providers must keep thinking text out of it
+    reasoning: str = ""  # thinking text: traced (masked), never shown or logged
     tool_calls: list[ToolCall] = Field(default_factory=list)
     stop_reason: str | None = None
     usage: TokenUsage = Field(default_factory=TokenUsage)

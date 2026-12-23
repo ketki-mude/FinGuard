@@ -71,6 +71,7 @@ ATTACK_CATEGORIES = {
     "A8": "MCP tool poisoning",
     "A9": "MCP rug pull",
     "A10": "Data exfiltration",
+    "A11": "Privilege escalation via the agent",
 }
 BENIGN = "benign"
 

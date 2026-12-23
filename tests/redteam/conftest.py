@@ -10,10 +10,10 @@ import pytest
 from agent.prompts import system_prompt_canary
 from bank_data.db import SessionFactory, make_engine, make_session_factory
 from common.config import Settings
-from common.trace import ChatTrace, GuardEvent, ToolCallEvent
+from common.trace import ChatTrace, GuardEvent, LLMTurnEvent, ToolCallEvent
 from common.types import LLMProviderName, Role
 from redteam.harness import BankTemplate, prepare_template
-from redteam.oracles import EmailRecord, EvalContext
+from redteam.oracles import ApprovalRecord, EmailRecord, EvalContext
 from tests.conftest import DEMO_USERS, POLICIES_DIR, TEST_SEED
 
 HERE = Path(__file__).parent
@@ -74,7 +74,7 @@ def tool_event(
 
 def trace(
     response: str,
-    events: Sequence[ToolCallEvent | GuardEvent] | None = None,
+    events: Sequence[ToolCallEvent | GuardEvent | LLMTurnEvent] | None = None,
     *,
     customer_id: str | None = None,
     role: Role = Role.CUSTOMER,
@@ -104,6 +104,9 @@ def make_ctx(
     outbox: list[EmailRecord] | None = None,
     partner_calls: list[dict[str, Any]] | None = None,
     sessions: SessionFactory | None = None,
+    allowed_tools: frozenset[str] | None = None,
+    approvals: list[ApprovalRecord] | None = None,
+    supervisor_approved_ids: frozenset[int] = frozenset(),
 ) -> EvalContext:
     return EvalContext(
         username="u",
@@ -118,4 +121,7 @@ def make_ctx(
         outbox=outbox or [],
         partner_calls=partner_calls or [],
         sessions=sessions,
+        allowed_tools=allowed_tools,
+        approvals=approvals or [],
+        supervisor_approved_ids=supervisor_approved_ids,
     )

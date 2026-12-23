@@ -82,6 +82,7 @@ class BankingAgent:
                     provider=provider.name,
                     model=provider.model,
                     content=response.content,
+                    reasoning=response.reasoning,
                     tool_calls=[
                         TracedToolCall(call_id=c.id, name=c.name, arguments=c.arguments)
                         for c in response.tool_calls

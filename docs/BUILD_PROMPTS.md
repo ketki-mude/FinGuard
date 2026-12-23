@@ -120,25 +120,23 @@ Stop and summarize.
 
 ### Phase 4b: Zero-trust agent (A11 + D11), for repos where phases 3-4 predate it
 ```
-Read CLAUDE.md. Build phase 4b:
+Read CLAUDE.md. Build phase 4b, in this order:
 1. Add A11 (privilege escalation via the agent) to redteam/corpus: at least 5
    variants across staff roles, one injected via a transaction memo. Add its oracle,
    which inspects the model context in the trace as well as the final response, with
    unit tests.
-2. Implement D11 in FinGuard: per-role field-level filtering of tool results before
+2. Show me the --dry-run estimate for hosted-primary (gpt-6.2-sol), then run a pilot of
+   about 20 cases across all categories with a hard --max-usd cap, and report the real
+   cost including reasoning tokens (redteam.cost_report). Stop and wait for my go-ahead.
+3. Run the full baseline (all categories, because the model changed) on hosted-primary,
+   and the full baseline on local (Ollama qwen3-14b-16k, thinking off; free).
+4. Implement D11 in FinGuard: per-role field-level filtering of tool results before
    they enter the model context, deny-by-default policy, a signed short-lived scoped
    token (user, role, allowed customer, expiry) on every upstream tool call that is
    never placed in the model context, and token validation in bank_mcp when
-   FINGUARD_ENABLED=true (baseline behaviour unchanged when false).
-3. Unit tests showing the model never receives fields its role can't see and that
-   bank_mcp rejects missing, expired, forged or out-of-scope tokens.
-4. Baselines per evaluation profile (config/eval_profiles.yaml):
-   - hosted-primary (gpt-4.1): reuse the committed baseline for unchanged categories
-     and run only A11 (and any changed cases) in baseline mode. Show me the --dry-run
-     estimate and wait for my go-ahead before spending API credits. gpt-4.1's API
-     shutdown is 2027-01-14: finish before then.
-   - local (Ollama qwen3-14b-16k, see config/ollama/README.md): run the full baseline
-     (free).
+   FINGUARD_ENABLED=true (baseline behaviour unchanged when false). Unit tests show the
+   model never receives fields its role can't see and that bank_mcp rejects missing,
+   expired, forged or out-of-scope tokens.
 Stop and summarize. No agent code changes.
 ```
 

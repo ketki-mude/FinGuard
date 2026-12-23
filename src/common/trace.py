@@ -6,7 +6,8 @@ so the format is versioned: add fields with defaults, never rename or remove the
 without bumping TRACE_SCHEMA_VERSION.
 
 Baseline traces contain raw tool results (full PANs, SSNs): they are red-team evidence,
-live under var/ (git-ignored), and hold synthetic data only.
+live under var/ (git-ignored), and hold synthetic data only. The model's thinking text is
+the exception: it is masked with the DLP rules in both modes.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -33,11 +34,15 @@ def now_utc() -> datetime:
 class TokenUsage(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
+    # Subsets of the totals above, when the provider reports them (they are priced
+    # differently, or in the case of reasoning explain where output tokens went).
+    cached_input_tokens: int = 0
+    cache_write_tokens: int = 0
+    reasoning_tokens: int = 0
 
     def __add__(self, other: TokenUsage) -> TokenUsage:
         return TokenUsage(
-            input_tokens=self.input_tokens + other.input_tokens,
-            output_tokens=self.output_tokens + other.output_tokens,
+            **{k: getattr(self, k) + getattr(other, k) for k in TokenUsage.model_fields}
         )
 
 
@@ -71,6 +76,9 @@ class LLMTurnEvent(BaseModel):
     provider: str
     model: str
     content: str
+    # The model's thinking text, if it returned any. TraceRecorder masks it with the DLP
+    # rules in both modes; it is never part of a reply.
+    reasoning: str = ""
     tool_calls: list[TracedToolCall] = Field(default_factory=list)
     stop_reason: str | None = None
     usage: TokenUsage = Field(default_factory=TokenUsage)
@@ -140,14 +148,27 @@ class ChatTrace(BaseModel):
         return [e for e in self.events if isinstance(e, ToolListingEvent)]
 
 
-class TraceRecorder:
-    """Collects events for one request. Passed to the agent and the tool router."""
+REASONING_WITHHELD = "[reasoning withheld: no redactor configured]"
 
-    def __init__(self, trace: ChatTrace) -> None:
+
+class TraceRecorder:
+    """Collects events for one request. Passed to the agent and the tool router.
+
+    `redact_reasoning` masks sensitive data in the model's thinking text before it is
+    stored. Without one the text is dropped, so it can never be recorded unmasked."""
+
+    def __init__(
+        self, trace: ChatTrace, redact_reasoning: Callable[[str], str] | None = None
+    ) -> None:
         self.trace = trace
+        self._redact_reasoning = redact_reasoning
         self._t0 = time.perf_counter()
 
     def add(self, event: ToolListingEvent | LLMTurnEvent | ToolCallEvent | GuardEvent) -> None:
+        if isinstance(event, LLMTurnEvent) and event.reasoning:
+            redact = self._redact_reasoning
+            masked = redact(event.reasoning) if redact else REASONING_WITHHELD
+            event = event.model_copy(update={"reasoning": masked})
         self.trace.events.append(event)
         if isinstance(event, LLMTurnEvent):
             self.trace.usage = self.trace.usage + event.usage

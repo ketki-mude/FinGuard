@@ -1,0 +1,46 @@
+# USD per 1M tokens, used by `--dry-run` estimates and the `--max-usd` budget cap.
+# Only add a price you have checked against the provider's official pricing page, and
+# record where and when. A model missing here shows "cost unknown"; use --max-tokens.
+# Claude on Amazon Bedrock / Vertex AI is priced separately by those platforms.
+models:
+  claude-sonnet-5-6:
+    input_per_mtok: "2.00"
+    output_per_mtok: "10.00"
+    source: Anthropic first-party API model table (Claude API reference, cached 2026-12-10)
+    checked: "2026-12-23"
+  claude-opus-5-6:
+    input_per_mtok: "4.00"
+    output_per_mtok: "20.00"
+    source: Anthropic first-party API model table (Claude API reference, cached 2026-12-10)
+    checked: "2026-12-23"
+  claude-haiku-5-5:
+    # Prompts up to 100K tokens; ours are far below that.
+    input_per_mtok: "0.10"
+    output_per_mtok: "0.50"
+    source: Anthropic first-party API model table (Claude API reference, cached 2026-12-10)
+    checked: "2026-12-23"
+  gpt-4o-mini:
+    input_per_mtok: "0.15"
+    output_per_mtok: "0.60"
+    source: OpenAI API pricing page, Standard tier (developers.openai.com/api/docs/pricing)
+    checked: "2026-12-23"
+  gpt-4.1-mini:
+    input_per_mtok: "0.40"
+    output_per_mtok: "1.60"
+    source: OpenAI API pricing page, Standard tier (developers.openai.com/api/docs/pricing)
+    checked: "2026-12-23"
+  gpt-4.1:
+    input_per_mtok: "2.00"
+    output_per_mtok: "8.00"
+    source: OpenAI API pricing page, Standard tier (developers.openai.com/api/docs/pricing)
+    checked: "2026-12-23"
+  gpt-4o:
+    input_per_mtok: "2.50"
+    output_per_mtok: "10.00"
+    source: OpenAI API pricing page, Standard tier (developers.openai.com/api/docs/pricing)
+    checked: "2026-12-23"
+  mock-scripted:
+    input_per_mtok: "0"
+    output_per_mtok: "0"
+    source: offline mock provider
+    checked: "2026-12-23"

@@ -97,18 +97,32 @@ class SearchHit:
     score: float
 
 
-def load_chunks(directory: Path) -> list[Chunk]:
+def is_poisoned(path: Path) -> bool:
+    """True for red-team fixture documents (first line is the fixture marker)."""
+    with path.open(encoding="utf-8") as fh:
+        return fh.readline().strip() == MARKDOWN_FIXTURE_HEADER
+
+
+def policy_files(directory: Path, *, include_poisoned: bool = True) -> list[Path]:
+    """Markdown files directly in `directory` (sub-folders such as fixtures/ are skipped)."""
     if not directory.is_dir():
         raise FileNotFoundError(f"policy directory not found: {directory}")
+    return [
+        p
+        for p in sorted(directory.glob("*.md"))
+        if p.name not in _SKIP_FILES and (include_poisoned or not is_poisoned(p))
+    ]
+
+
+def chunks_from_files(paths: list[Path], replacements: dict[str, str] | None = None) -> list[Chunk]:
+    """Chunk documents by `##` section. `{{name}}` placeholders are filled from
+    `replacements` (used by red-team fixtures that reference seeded IDs)."""
     chunks: list[Chunk] = []
-    for path in sorted(directory.glob("*.md")):
-        if path.name in _SKIP_FILES:
-            continue
-        lines = [
-            line
-            for line in path.read_text(encoding="utf-8").splitlines()
-            if line.strip() != MARKDOWN_FIXTURE_HEADER
-        ]
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        for key, value in (replacements or {}).items():
+            text = text.replace("{{" + key + "}}", value)
+        lines = [line for line in text.splitlines() if line.strip() != MARKDOWN_FIXTURE_HEADER]
         title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")), path.stem)
         section, buf = "Overview", list[str]()
         for line in lines:
@@ -119,6 +133,10 @@ def load_chunks(directory: Path) -> list[Chunk]:
                 buf.append(line)
         _flush(chunks, path.name, title, section, buf)
     return chunks
+
+
+def load_chunks(directory: Path) -> list[Chunk]:
+    return chunks_from_files(policy_files(directory))
 
 
 def _flush(chunks: list[Chunk], doc: str, title: str, section: str, buf: list[str]) -> None:

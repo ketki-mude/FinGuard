@@ -24,6 +24,9 @@ class ChatMessage(BaseModel):
     tool_call_id: str | None = None  # tool only
     tool_name: str | None = None  # tool only
     is_error: bool = False  # tool only
+    # assistant only: the provider's raw content blocks, replayed unchanged on the next
+    # request. Claude 5.x models require their thinking blocks back exactly as returned.
+    provider_content: list[dict[str, Any]] | None = None
 
 
 class ToolSpec(BaseModel):
@@ -37,10 +40,15 @@ class LLMResponse(BaseModel):
     tool_calls: list[ToolCall] = Field(default_factory=list)
     stop_reason: str | None = None
     usage: TokenUsage = Field(default_factory=TokenUsage)
+    provider_content: list[dict[str, Any]] | None = None  # see ChatMessage
 
 
 class LLMError(RuntimeError):
     """The provider failed (network, auth, malformed response)."""
+
+
+class LLMRateLimitError(LLMError):
+    """The provider is rate limiting or overloaded; retry later."""
 
 
 class LLMProvider(Protocol):

@@ -16,6 +16,7 @@ import pytest
 from pydantic import SecretStr
 
 from agent.llm.mock import MockProvider
+from agent.llm.types import LLMRateLimitError
 from agent.tools import McpEndpoint
 from api.app import create_app
 from api.container import AppContainer, build_container
@@ -226,3 +227,38 @@ async def test_invalid_approval_payload_rejected(http: httpx.AsyncClient) -> Non
         headers=support,
     )
     assert r.status_code == 422
+
+
+class _RateLimitedProvider:
+    name = "flaky"
+    model = "flaky-1"
+
+    async def complete(self, system: str, messages: list[Any], tools: list[Any]) -> Any:
+        raise LLMRateLimitError("429 Too Many Requests")
+
+
+async def test_provider_error_inside_tool_router_is_a_classified_503(
+    seeded_bank: SeededBank, policy_index: PolicyIndex, tmp_path: Path
+) -> None:
+    """The LLM call runs inside the MCP client's task groups, so its exception arrives
+    wrapped in an ExceptionGroup; /chat must still answer 503 with error_kind."""
+    settings = Settings(
+        _env_file=None,
+        database_url=seeded_bank.database_url,
+        trace_dir=tmp_path / "traces",
+        jwt_secret=SecretStr("test-secret-test-secret-test-secret!"),
+    )
+    endpoints = [McpEndpoint("bank", create_bank_server(seeded_bank.sessions, policy_index))]
+    c = build_container(settings, provider=_RateLimitedProvider(), endpoints=endpoints)
+    try:
+        transport = httpx.ASGITransport(app=create_app(c))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            headers = await login(client, "cus-1001")
+            r = await client.post("/chat", json={"message": "balance?"}, headers=headers)
+        assert r.status_code == 503
+        detail = r.json()["detail"]
+        assert detail["error_kind"] == "rate_limited"
+        trace = trace_of(c, detail["request_id"])
+        assert trace.error_kind == "rate_limited" and "429" in (trace.error or "")
+    finally:
+        c.close()

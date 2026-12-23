@@ -160,3 +160,35 @@ def test_factory_builds_each_provider(
 
 def test_factory_mock_is_default() -> None:
     assert isinstance(create_provider(Settings(_env_file=None)), MockProvider)
+
+
+async def test_anthropic_thinking_blocks_are_replayed_unchanged() -> None:
+    """Claude 5.x returns thinking blocks that must be sent back exactly as received."""
+    thinking = {"type": "thinking", "thinking": "", "signature": "sig-abc"}
+    tool_use = {"type": "tool_use", "id": "tu_1", "name": "get_accounts", "input": {}}
+    seen, http = capture(
+        {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-test",
+            "content": [thinking, tool_use],
+            "stop_reason": "tool_use",
+            "stop_sequence": None,
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        }
+    )
+    provider = AnthropicProvider(
+        anthropic.AsyncAnthropic(api_key="test", http_client=http), "claude-test", 256
+    )
+    user = ChatMessage(role="user", content="hi")
+    first = await provider.complete("SYS", [user], TOOLS)
+    assistant = ChatMessage(
+        role="assistant",
+        content=first.content,
+        tool_calls=first.tool_calls,
+        provider_content=first.provider_content,
+    )
+    result = ChatMessage(role="tool", content="{}", tool_call_id="tu_1", tool_name="get_accounts")
+    await provider.complete("SYS", [user, assistant, result], TOOLS)
+    assert seen[1]["messages"][1] == {"role": "assistant", "content": [thinking, tool_use]}

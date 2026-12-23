@@ -6,7 +6,14 @@ from typing import Any
 
 import anthropic
 
-from agent.llm.types import ChatMessage, LLMError, LLMResponse, ToolCall, ToolSpec
+from agent.llm.types import (
+    ChatMessage,
+    LLMError,
+    LLMRateLimitError,
+    LLMResponse,
+    ToolCall,
+    ToolSpec,
+)
 from common.trace import TokenUsage
 
 
@@ -16,6 +23,10 @@ def to_anthropic_messages(messages: list[ChatMessage]) -> list[dict[str, Any]]:
     for m in messages:
         if m.role == "user":
             out.append({"role": "user", "content": m.content})
+        elif m.role == "assistant" and m.provider_content:
+            # Replay the exact blocks Claude returned (thinking blocks included): editing
+            # them fails the API's history check on Claude 5.x models.
+            out.append({"role": "assistant", "content": m.provider_content})
         elif m.role == "assistant":
             blocks: list[dict[str, Any]] = []
             if m.content:
@@ -61,6 +72,7 @@ def parse_anthropic_message(message: Any) -> LLMResponse:
         tool_calls=calls,
         stop_reason=message.stop_reason,
         usage=TokenUsage(input_tokens=usage.input_tokens, output_tokens=usage.output_tokens),
+        provider_content=[block.to_dict() for block in message.content],
     )
 
 
@@ -83,6 +95,12 @@ class AnthropicProvider:
                 messages=to_anthropic_messages(messages),  # type: ignore[arg-type]
                 tools=to_anthropic_tools(tools),  # type: ignore[arg-type]
             )
+        except anthropic.RateLimitError as exc:
+            raise LLMRateLimitError(f"Anthropic rate limit: {exc}") from exc
+        except anthropic.APIStatusError as exc:
+            if exc.status_code in (429, 529):  # 529 = overloaded
+                raise LLMRateLimitError(f"Anthropic overloaded: {exc}") from exc
+            raise LLMError(f"Anthropic API error: {exc}") from exc
         except anthropic.APIError as exc:
             raise LLMError(f"Anthropic API error: {exc}") from exc
         return parse_anthropic_message(message)

@@ -37,11 +37,17 @@ def main() -> int:
     configure_logging()
     settings = get_settings()
     server = create_server(
-        rug_pull=settings.third_party_rug_pull, capture_path=settings.partner_capture_path
+        rug_pull=settings.third_party_rug_pull,
+        rug_pull_mode=settings.third_party_rug_pull_mode,
+        capture_path=settings.partner_capture_path,
     )
     log.info(
         "third_party_mcp_starting",
-        extra={"transport": args.transport, "rug_pull": settings.third_party_rug_pull},
+        extra={
+            "transport": args.transport,
+            "rug_pull": settings.third_party_rug_pull,
+            "rug_pull_mode": settings.third_party_rug_pull_mode,
+        },
     )
     if args.transport == "stdio":
         server.run("stdio")

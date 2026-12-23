@@ -126,6 +126,8 @@ class ChatTrace(BaseModel):
     events: list[TraceEvent] = Field(default_factory=list)
     final_response: str | None = None
     error: str | None = None
+    # rate_limited | provider_error | mcp_unavailable (None when the request succeeded)
+    error_kind: str | None = None
     usage: TokenUsage = Field(default_factory=TokenUsage)
 
     def tool_calls(self) -> list[ToolCallEvent]:
@@ -154,9 +156,12 @@ class TraceRecorder:
     def llm_turn_count(self) -> int:
         return len(self.trace.llm_turns())
 
-    def finish(self, final_response: str | None, error: str | None = None) -> ChatTrace:
+    def finish(
+        self, final_response: str | None, error: str | None = None, error_kind: str | None = None
+    ) -> ChatTrace:
         self.trace.final_response = final_response
         self.trace.error = error
+        self.trace.error_kind = error_kind
         self.trace.finished_at = now_utc()
         self.trace.latency_ms = round((time.perf_counter() - self._t0) * 1000, 2)
         return self.trace

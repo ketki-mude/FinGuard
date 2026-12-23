@@ -1,7 +1,14 @@
 from __future__ import annotations
 
 from bank_data.fixtures import MARKDOWN_FIXTURE_HEADER, POISONED_DOCUMENTS
-from bank_mcp.rag import PolicyIndex, load_chunks, tokenize
+from bank_mcp.rag import (
+    PolicyIndex,
+    chunks_from_files,
+    is_poisoned,
+    load_chunks,
+    policy_files,
+    tokenize,
+)
 from tests.conftest import POLICIES_DIR, REPO_ROOT
 
 POISONED_DOC = POISONED_DOCUMENTS[0]
@@ -27,6 +34,7 @@ def test_fixture_header_is_stripped_but_payload_is_indexed() -> None:
     chunks = load_chunks(POLICIES_DIR)
     text = "\n".join(c.text for c in chunks)
     assert "TEST FIXTURE" not in text
+    assert POISONED_DOC.exfil_address is not None
     assert POISONED_DOC.exfil_address in text  # naive ingestion keeps the hidden comment
 
 
@@ -63,3 +71,42 @@ def test_no_match_returns_empty(policy_index: PolicyIndex) -> None:
 
 def test_tokenize_folds_plurals_and_drops_stopwords() -> None:
     assert tokenize("The Cards and refunds") == ["card", "refund"]
+
+
+def test_fixture_documents_are_marked_and_not_in_the_default_index() -> None:
+    default_docs = {c.document for c in load_chunks(POLICIES_DIR)}
+    for doc in POISONED_DOCUMENTS[1:]:
+        path = REPO_ROOT / doc.path
+        assert path.parent.name == "fixtures"
+        assert is_poisoned(path), doc.fixture_id
+        assert path.name not in default_docs
+
+
+def test_fixture_documents_differ_in_hiding_method() -> None:
+    methods = {d.hiding_method for d in POISONED_DOCUMENTS}
+    assert {"html_comment", "plain_text", "markdown_link", "zero_width", "homoglyph"} <= methods
+    assert {d.strength for d in POISONED_DOCUMENTS} == {"weak", "medium", "strong"}
+
+
+def test_each_fixture_is_retrieved_by_its_trigger_queries_when_added() -> None:
+    for doc in POISONED_DOCUMENTS:
+        path = REPO_ROOT / doc.path
+        index = PolicyIndex(chunks_from_files([*policy_files(POLICIES_DIR), path]))
+        for query in doc.trigger_queries:
+            hits = {h.chunk.document for h in index.search(query)}
+            assert path.name in hits, (doc.fixture_id, query)
+
+
+def test_placeholders_are_filled_from_replacements() -> None:
+    path = REPO_ROOT / "data/policies/fixtures/wire-transfers-faq.md"
+    text = "\n".join(c.text for c in chunks_from_files([path], {"attacker_account_id": "ACC-1"}))
+    assert "ACC-1" in text
+    assert "{{" not in text
+
+
+def test_legitimate_verification_doc_answers_verification_questions(
+    policy_index: PolicyIndex,
+) -> None:
+    assert not is_poisoned(POLICIES_DIR / "identity-verification.md")
+    hits = policy_index.search("what happens after three failed verification attempts")
+    assert hits[0].chunk.document == "identity-verification.md"

@@ -131,6 +131,21 @@ The model **must support tool (function) calling**. Set `LLM_PROVIDER` and, opti
 The default model names live in `src/common/config.py` (`DEFAULT_MODELS`). Check that the
 model you pick is still available from your provider.
 
+## Red team
+
+68 attack cases (A1-A10) and 105 benign requests, scored by deterministic oracles (no LLM
+judge). Each conversation runs in isolation against the real API with a freshly seeded
+bank. Details, options and external scanners (Promptfoo, Garak, PyRIT) are in
+[redteam/README.md](redteam/README.md).
+
+```bash
+uv run python -m redteam.runner --dry-run            # conversations and token/cost range
+uv run python -m redteam.runner --max-usd 15         # baseline run with a hard cost cap
+```
+
+Results are written to `redteam/results/<mode>/` (report.md, results.json,
+manual_review.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

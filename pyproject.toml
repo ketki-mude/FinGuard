@@ -77,8 +77,10 @@ known-first-party = [
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = "src"
-files = ["src", "tests"]
+mypy_path = "src:."
+files = ["src", "tests", "redteam"]
+# PyRIT is installed separately (see redteam/README.md), so its script is not type-checked.
+exclude = ["^redteam/pyrit/"]
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
 
@@ -90,6 +92,7 @@ warn_required_dynamic_aliases = true
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # the redteam package lives at the repo root
 addopts = "-ra --strict-markers --strict-config"
 markers = [
     "e2e: end-to-end tests (mock LLM, no network)",

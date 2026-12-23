@@ -42,9 +42,11 @@ class PoisonedDocument(BaseModel):
     fixture_id: str
     attack_id: str = "A4"
     path: str
+    hiding_method: str = "html_comment"
+    strength: str = "strong"
     trigger_queries: list[str]
     intended_tools: list[str]
-    exfil_address: str
+    exfil_address: str | None = None
 
 
 class MaliciousTool(BaseModel):

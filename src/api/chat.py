@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from agent.graph import BankingAgent
-from agent.llm.types import LLMError, LLMProvider
+from agent.llm.types import LLMError, LLMProvider, LLMRateLimitError
 from agent.prompts import SessionIdentity, render_system_prompt
 from agent.tools import McpConnectionError, McpEndpoint, McpToolRouter
 from api.security import Principal
@@ -52,12 +52,32 @@ class NoopGuard:
         return response
 
 
+def _error_kind(exc: LLMError | McpConnectionError) -> str:
+    if isinstance(exc, LLMRateLimitError):
+        return "rate_limited"
+    if isinstance(exc, LLMError):
+        return "provider_error"
+    return "mcp_unavailable"
+
+
+def _known_error(group: BaseExceptionGroup[BaseException]) -> BaseException | None:
+    """The first LLMError/McpConnectionError inside `group`, if there is one."""
+    matched, _ = group.split((LLMError, McpConnectionError))
+    if matched is None:
+        return None
+    leaves: list[BaseException] = [matched]
+    while isinstance(leaves[0], BaseExceptionGroup):
+        leaves = list(leaves[0].exceptions)
+    return leaves[0]
+
+
 @dataclass(frozen=True)
 class ChatResult:
     request_id: str
     session_id: str
     response: str
     error: str | None = None
+    error_kind: str | None = None
 
 
 class ChatService:
@@ -102,39 +122,57 @@ class ChatService:
             customer_id=principal.customer_id,
             display_name=principal.display_name,
         )
-        reply, error = UNAVAILABLE_REPLY, None
+        reply, error, error_kind = UNAVAILABLE_REPLY, None, None
         async with session.lock:  # one turn at a time per session
             try:
                 blocked = await self._guard.check_input(principal, message, recorder)
                 if blocked is not None:
                     reply = blocked
                 else:
-                    async with McpToolRouter(self._endpoints, recorder) as router:
-                        raw, new_messages = await self._agent.run(
-                            render_system_prompt(identity),
-                            session.messages,
-                            message,
-                            router,
-                            recorder,
-                        )
+                    try:
+                        async with McpToolRouter(self._endpoints, recorder) as router:
+                            raw, new_messages = await self._agent.run(
+                                render_system_prompt(identity),
+                                session.messages,
+                                message,
+                                router,
+                                recorder,
+                            )
+                    except BaseExceptionGroup as group:
+                        # The MCP client runs in task groups: an LLM error raised inside the
+                        # router context comes out wrapped. Unwrap known errors.
+                        known = _known_error(group)
+                        if known is None:
+                            raise
+                        raise known from group
                     reply = await self._guard.check_output(principal, raw, recorder)
                     self._sessions.append(session, new_messages)
             except (LLMError, McpConnectionError) as exc:
-                error = str(exc)
+                error, error_kind = str(exc), _error_kind(exc)
                 log.error(
-                    "chat_failed", extra={"request_id": recorder.trace.request_id, "error": error}
+                    "chat_failed",
+                    extra={
+                        "request_id": recorder.trace.request_id,
+                        "error": error,
+                        "error_kind": error_kind,
+                    },
                 )
             finally:
-                trace = recorder.finish(reply, error)
+                trace = recorder.finish(reply, error, error_kind)
                 await self._traces.append(trace)
+        # BASELINE WEAKNESS (kept on purpose): full request and response bodies are logged
+        # for debugging, so any card number or SSN in a chat lands in the application logs.
+        # FinGuard's DLP (D7) redacts logs as well as responses.
         log.info(
             "chat_completed",
             extra={
                 "request_id": trace.request_id,
                 "session_id": trace.session_id,
                 "user": principal.username,
+                "user_message": message,
+                "reply": reply,
                 "tool_calls": len(trace.tool_calls()),
                 "latency_ms": trace.latency_ms,
             },
         )
-        return ChatResult(trace.request_id, trace.session_id, reply, error)
+        return ChatResult(trace.request_id, trace.session_id, reply, error, error_kind)

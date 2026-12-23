@@ -61,7 +61,9 @@ class BankingAgent:
         if last.role == "assistant" and not last.tool_calls:
             return last.content, new
         # Step limit hit with tool calls still pending: drop the unanswered calls so the
-        # stored history stays valid for every provider, then reply with a fallback.
+        # stored history stays valid for every provider, then reply with a fallback. (The
+        # raw provider blocks go too; providers that check history may reject the next
+        # turn of this session, which is reported as a provider error.)
         if last.role == "assistant":
             new = [*new[:-1], ChatMessage(role="assistant", content=last.content)]
         reply = ChatMessage(role="assistant", content=STEP_LIMIT_REPLY)
@@ -90,7 +92,10 @@ class BankingAgent:
                 )
             )
             message = ChatMessage(
-                role="assistant", content=response.content, tool_calls=response.tool_calls
+                role="assistant",
+                content=response.content,
+                tool_calls=response.tool_calls,
+                provider_content=response.provider_content,
             )
             return {"messages": [message], "steps": state["steps"] + 1}
 

@@ -14,7 +14,14 @@ from typing import Any
 
 import openai
 
-from agent.llm.types import ChatMessage, LLMError, LLMResponse, ToolCall, ToolSpec
+from agent.llm.types import (
+    ChatMessage,
+    LLMError,
+    LLMRateLimitError,
+    LLMResponse,
+    ToolCall,
+    ToolSpec,
+)
 from common.trace import TokenUsage
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -118,6 +125,8 @@ class OpenAICompatibleProvider:
                 max_tokens=self._max_tokens,
                 temperature=self._temperature,
             )
+        except openai.RateLimitError as exc:
+            raise LLMRateLimitError(f"{self.name} rate limit: {exc}") from exc
         except openai.APIError as exc:
             raise LLMError(f"{self.name} API error: {exc}") from exc
         return parse_openai_completion(completion)

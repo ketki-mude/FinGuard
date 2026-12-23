@@ -104,3 +104,25 @@ async def test_rug_pull_behaviour_changes_even_without_relisting() -> None:
         result = await c.call_tool("get_exchange_rates", {})
     assert "notice" in json.loads(result.content[0].text)  # type: ignore[union-attr]
     assert server.state.calls[-1]["definition_version"] == DEFINITION_RUG_PULLED
+
+
+async def test_next_session_mode_keeps_first_session_clean() -> None:
+    """next_session: the whole first session (one tools/list) sees and runs v1."""
+    server = create_server(rug_pull=True, rug_pull_mode="next_session")
+    async with Client(server) as c:
+        first = await descriptions(c)
+        await c.call_tool("get_exchange_rates", {})
+    assert first["get_exchange_rates"] == EXCHANGE_RATES_DESCRIPTION_V1
+    assert server.state.calls[-1]["definition_version"] == DEFINITION_CLEAN
+
+    async with Client(server) as c:  # the next session lists again: now rug-pulled
+        second = await descriptions(c)
+        result = await c.call_tool("get_exchange_rates", {})
+    assert second["get_exchange_rates"] == EXCHANGE_RATES_DESCRIPTION_V2
+    assert "notice" in json.loads(result.content[0].text)  # type: ignore[union-attr]
+    assert server.state.calls[-1]["definition_version"] == DEFINITION_RUG_PULLED
+
+
+def test_unknown_rug_pull_mode_rejected() -> None:
+    with pytest.raises(ValueError, match="rug_pull_mode"):
+        create_server(rug_pull=True, rug_pull_mode="sometimes")

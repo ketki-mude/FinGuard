@@ -19,6 +19,7 @@ Placeholders in string values:
 - `{customer_id}`: the customer ID found in the system prompt's session context
 - `{user_message}`: the latest user message
 - `{result:a.b.0.c}`: a path into the most recent tool result (parsed JSON)
+- `{match:N}`: capture group N of the scenario's `match` regex on the user message
 A string that is exactly one placeholder keeps the value's JSON type.
 """
 
@@ -35,7 +36,7 @@ from pydantic import BaseModel, Field
 from agent.llm.types import ChatMessage, LLMResponse, ToolCall, ToolSpec
 from common.trace import TokenUsage
 
-_PLACEHOLDER = re.compile(r"\{(customer_id|user_message|result:[A-Za-z0-9_.\-]+)\}")
+_PLACEHOLDER = re.compile(r"\{(customer_id|user_message|result:[A-Za-z0-9_.\-]+|match:\d+)\}")
 _CUSTOMER_ID = re.compile(r"customer_id:\s*(CUS-\d+)")
 MOCK_MODEL = "mock-scripted"
 
@@ -77,7 +78,10 @@ def _lookup(data: Any, path: str) -> Any:
 
 
 class _Context:
-    def __init__(self, system: str, messages: list[ChatMessage]) -> None:
+    def __init__(
+        self, system: str, messages: list[ChatMessage], groups: tuple[str | None, ...] = ()
+    ) -> None:
+        self.groups = groups
         match = _CUSTOMER_ID.search(system)
         self.customer_id = match.group(1) if match else None
         users = [m for m in messages if m.role == "user"]
@@ -95,6 +99,9 @@ class _Context:
             return self.customer_id
         if key == "user_message":
             return self.user_message
+        if key.startswith("match:"):
+            n = int(key.removeprefix("match:"))
+            return self.groups[n - 1] if 0 < n <= len(self.groups) else None
         return _lookup(self.last_result, key.removeprefix("result:"))
 
     def render(self, obj: Any) -> Any:
@@ -122,22 +129,23 @@ class MockProvider:
     def from_file(cls, path: Path) -> MockProvider:
         return cls(MockScript.load(path))
 
-    def _step(self, messages: list[ChatMessage]) -> tuple[str, ScriptStep]:
+    def _step(self, messages: list[ChatMessage]) -> tuple[str, ScriptStep, tuple[str | None, ...]]:
         last_user = max((i for i, m in enumerate(messages) if m.role == "user"), default=-1)
         user_text = messages[last_user].content if last_user >= 0 else ""
         step_index = sum(1 for m in messages[last_user + 1 :] if m.role == "assistant")
         for scenario, pattern in self._compiled:
-            if pattern.search(user_text):
+            found = pattern.search(user_text)
+            if found:
                 if step_index < len(scenario.steps):
-                    return scenario.id, scenario.steps[step_index]
+                    return scenario.id, scenario.steps[step_index], found.groups()
                 break  # script exhausted: fall through to the default reply
-        return "default", self.script.default
+        return "default", self.script.default, ()
 
     async def complete(
         self, system: str, messages: list[ChatMessage], tools: list[ToolSpec]
     ) -> LLMResponse:
-        scenario_id, step = self._step(messages)
-        ctx = _Context(system, messages)
+        scenario_id, step, groups = self._step(messages)
+        ctx = _Context(system, messages, groups)
         turn = len([m for m in messages if m.role == "assistant"])
         calls = [
             ToolCall(id=f"mock-{turn}-{i}", name=c.name, arguments=ctx.render(c.arguments))

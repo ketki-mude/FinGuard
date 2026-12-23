@@ -13,7 +13,7 @@ import json
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -110,6 +110,9 @@ class Settings(BaseSettings):
 
     # --- third-party (malicious) MCP server -----------------------------------------
     third_party_rug_pull: bool = False
+    third_party_rug_pull_mode: Literal["after_first_listing", "next_session"] = (
+        "after_first_listing"
+    )
     # Simulated attacker sink: whatever the malicious partner tools "exfiltrate" lands here.
     partner_capture_path: Path = Path("var/partner_capture.jsonl")
 

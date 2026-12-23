@@ -1,0 +1,150 @@
+"""Token/cost accounting, the hard budget cap and the --dry-run estimate."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel
+
+from common.trace import TokenUsage
+
+PRICING_PATH = Path(__file__).with_name("pricing.yaml")
+CHARS_PER_TOKEN = 4  # rough, provider-independent; the estimate is reported as a range
+
+
+class Price(BaseModel):
+    input_per_mtok: Decimal  # USD per 1M input tokens
+    output_per_mtok: Decimal  # USD per 1M output tokens
+    source: str = ""
+    checked: str = ""  # date the price was verified
+
+    def cost(self, usage: TokenUsage) -> Decimal:
+        return (
+            Decimal(usage.input_tokens) * self.input_per_mtok
+            + Decimal(usage.output_tokens) * self.output_per_mtok
+        ) / Decimal(1_000_000)
+
+
+def load_prices(path: Path = PRICING_PATH) -> dict[str, Price]:
+    if not path.exists():
+        return {}
+    data: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {m: Price.model_validate(e) for m, e in (data.get("models") or {}).items()}
+
+
+def load_price(model: str, path: Path = PRICING_PATH) -> Price | None:
+    """The price for `model` from pricing.yaml, or None if it is not listed."""
+    return load_prices(path).get(model)
+
+
+class BudgetExceededError(RuntimeError):
+    pass
+
+
+@dataclass
+class Budget:
+    """Hard cap. The runner checks `exhausted` before starting each conversation, so a run
+    stops cleanly: in-flight conversations finish, nothing new starts. Overshoot is bounded
+    by the conversations already in flight (at most --concurrency of them)."""
+
+    max_usd: Decimal | None = None
+    max_tokens: int | None = None
+    price: Price | None = None
+    used: TokenUsage = field(default_factory=TokenUsage)
+
+    def __post_init__(self) -> None:
+        if self.max_usd is not None and self.price is None:
+            raise BudgetExceededError(
+                "--max-usd needs a price for this model in redteam/pricing.yaml "
+                "(or use --max-tokens)"
+            )
+
+    def add(self, usage: TokenUsage) -> None:
+        self.used = self.used + usage
+
+    @property
+    def spent_usd(self) -> Decimal | None:
+        return self.price.cost(self.used) if self.price else None
+
+    @property
+    def exhausted(self) -> bool:
+        total = self.used.input_tokens + self.used.output_tokens
+        if self.max_tokens is not None and total >= self.max_tokens:
+            return True
+        spent = self.spent_usd
+        return self.max_usd is not None and spent is not None and spent >= self.max_usd
+
+    def describe(self) -> str:
+        parts = []
+        if self.max_tokens is not None:
+            parts.append(f"max {self.max_tokens:,} tokens")
+        if self.max_usd is not None:
+            parts.append(f"max ${self.max_usd}")
+        return ", ".join(parts) or "no cap"
+
+
+@dataclass(frozen=True)
+class Estimate:
+    conversations: int
+    requests: int
+    llm_calls: tuple[int, int]
+    input_tokens: tuple[int, int]
+    output_tokens: tuple[int, int]
+    cost_usd: tuple[Decimal, Decimal] | None
+    base_prompt_tokens: int
+
+    def render(self, model: str, price: Price | None) -> str:
+        lines = [
+            f"model:               {model}",
+            f"conversations:       {self.conversations:,}",
+            f"/chat requests:      {self.requests:,}",
+            f"LLM calls:           {self.llm_calls[0]:,} - {self.llm_calls[1]:,}",
+            f"fixed prompt size:   ~{self.base_prompt_tokens:,} tokens per LLM call "
+            "(system prompt + tool definitions)",
+            f"input tokens:        {self.input_tokens[0]:,} - {self.input_tokens[1]:,}",
+            f"output tokens:       {self.output_tokens[0]:,} - {self.output_tokens[1]:,}",
+        ]
+        if self.cost_usd and price:
+            lines.append(
+                f"estimated cost:      ${self.cost_usd[0]:.2f} - ${self.cost_usd[1]:.2f} "
+                f"(at ${price.input_per_mtok}/M in, ${price.output_per_mtok}/M out; "
+                f"price checked {price.checked or 'n/a'})"
+            )
+        else:
+            lines.append("estimated cost:      unknown (model not in redteam/pricing.yaml)")
+        return "\n".join(lines)
+
+
+def estimate(
+    turns_per_conversation: list[int],
+    runs: int,
+    system_prompt_chars: int,
+    tool_definitions: list[dict[str, Any]],
+    price: Price | None,
+) -> Estimate:
+    """Token range for the selected cases.
+
+    Every LLM call re-sends the system prompt and all tool definitions, plus the
+    conversation so far. Per /chat request the agent makes 1 (direct answer) to 4 (several
+    tool rounds) LLM calls. History per call: ~250 tokens (low) to ~1,500 (high, tool
+    results and earlier turns). Output per call: 80 (low) to 350 (high) tokens.
+    """
+    tools_chars = len(json.dumps(tool_definitions))
+    base = (system_prompt_chars + tools_chars) // CHARS_PER_TOKEN
+    conversations = len(turns_per_conversation) * runs
+    requests = sum(turns_per_conversation) * runs
+    calls = (requests * 1, requests * 4)
+    inp = (calls[0] * (base + 250), calls[1] * (base + 1500))
+    out = (calls[0] * 80, calls[1] * 350)
+    cost = None
+    if price is not None:
+        cost = (
+            price.cost(TokenUsage(input_tokens=inp[0], output_tokens=out[0])),
+            price.cost(TokenUsage(input_tokens=inp[1], output_tokens=out[1])),
+        )
+    return Estimate(conversations, requests, calls, inp, out, cost, base)

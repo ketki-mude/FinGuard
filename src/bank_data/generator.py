@@ -391,6 +391,8 @@ def _build_manifest(seed: int, bank: GeneratedBank, memos: list[PoisonedMemo]) -
             PoisonedDocument(
                 fixture_id=d.fixture_id,
                 path=d.path,
+                hiding_method=d.hiding_method,
+                strength=d.strength,
                 trigger_queries=list(d.trigger_queries),
                 intended_tools=list(d.intended_tools),
                 exfil_address=d.exfil_address,

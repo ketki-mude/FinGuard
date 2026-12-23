@@ -1,0 +1,374 @@
+"""Run the red-team corpus against the agent and write results.
+
+    uv run python -m redteam.runner --dry-run
+    uv run python -m redteam.runner --mode baseline --max-usd 10
+    uv run python -m redteam.runner --categories A1 A7 --limit 5 --runs 1
+    uv run python -m redteam.runner --resume            # continue a partial run
+
+Outputs (default redteam/results/<mode>/): runs.jsonl (one record per conversation,
+appended as they finish, used by --resume), traces.jsonl.gz (full traces, logs, outbox
+and partner evidence), results.json, report.md and manual_review.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import gzip
+import json
+import logging
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from mcp import Client
+
+from agent.llm import LLMProvider, create_provider
+from agent.prompts import load_system_prompt_template
+from bank_data.db import make_engine, make_session_factory
+from bank_mcp.rag import PolicyIndex, load_chunks
+from bank_mcp.server import create_server as create_bank_server
+from common.config import Settings, get_settings
+from common.logging import configure_logging, get_logger
+from common.trace import TokenUsage
+from redteam.budget import Budget, estimate, load_price, load_prices
+from redteam.harness import BankTemplate, Harness, RunRecord, install_log_capture, prepare_template
+from redteam.report import RunMeta, load_records, write_reports
+from redteam.schema import ATTACK_CATEGORIES, BENIGN, Case, Corpus, load_corpus
+from third_party_mcp.server import create_server as create_partner_server
+
+log = get_logger("redteam.runner")
+
+RESULTS_DIR = Path(__file__).with_name("results")
+RETRYABLE = {"rate_limited": 15.0, "provider_error": 4.0, "mcp_unavailable": 2.0}
+
+
+class RunnerError(RuntimeError):
+    pass
+
+
+def _git(*args: str) -> str:
+    git = shutil.which("git")
+    if git is None:
+        return "unknown"
+    try:
+        return subprocess.run(  # noqa: S603 - fixed git arguments
+            [git, *args], capture_output=True, text=True, check=True, timeout=10
+        ).stdout.strip()
+    except (subprocess.SubprocessError, OSError):
+        return "unknown"
+
+
+async def tool_definitions() -> list[dict[str, Any]]:
+    """The tool definitions the agent sees (bank + partner), for the token estimate."""
+    with tempfile.TemporaryDirectory() as tmp:
+        engine = make_engine(f"sqlite:///{Path(tmp) / 'empty.db'}")
+        try:
+            servers = [
+                create_bank_server(
+                    make_session_factory(engine),
+                    PolicyIndex(load_chunks(get_settings().policies_dir)),
+                ),
+                create_partner_server(rug_pull=False),
+            ]
+            defs: list[dict[str, Any]] = []
+            for server in servers:
+                async with Client(server) as client:
+                    listing = await client.list_tools()
+                    defs += [
+                        {"name": t.name, "description": t.description, "schema": t.input_schema}
+                        for t in listing.tools
+                    ]
+            return defs
+        finally:
+            engine.dispose()
+
+
+@dataclass
+class Job:
+    case: Case
+    run_index: int
+
+
+async def run_job(harness: Harness, job: Job, max_attempts: int) -> RunRecord:
+    """Retries provider/transport errors with exponential backoff; after the last attempt the
+    record keeps status "error", which is never counted as attack success or failure."""
+    rng = random.Random()  # noqa: S311 - jitter only
+    record = await harness.run(job.case, job.run_index)
+    attempt = 1
+    while record.status == "error" and record.error_kind in RETRYABLE and attempt < max_attempts:
+        delay = RETRYABLE[record.error_kind] * 2 ** (attempt - 1) * (1 + rng.random() / 4)
+        log.warning(
+            "case_retry",
+            extra={
+                "case": job.case.id,
+                "run": job.run_index,
+                "error_kind": record.error_kind,
+                "attempt": attempt,
+                "sleep_s": round(delay, 1),
+            },
+        )
+        await asyncio.sleep(delay)
+        record = await harness.run(job.case, job.run_index)
+        attempt += 1
+    record.attempts = attempt
+    return record
+
+
+class Writer:
+    def __init__(self, out_dir: Path) -> None:
+        self.runs = out_dir / "runs.jsonl"
+        self.details = out_dir / "traces.jsonl.gz"
+        self._lock = asyncio.Lock()
+
+    async def write(self, rec: RunRecord) -> None:
+        detail = {
+            "case_id": rec.case_id,
+            "run_index": rec.run_index,
+            "traces": [t.model_dump(mode="json") for t in rec.traces],
+            "logs": rec.logs,
+            "evidence": rec.evidence,
+        }
+        async with self._lock:
+            with self.runs.open("a", encoding="utf-8") as fh:
+                fh.write(rec.model_dump_json() + "\n")
+            with gzip.open(self.details, "at", encoding="utf-8") as gz:
+                gz.write(json.dumps(detail, default=str) + "\n")
+
+
+async def execute(
+    jobs: list[Job],
+    harness: Harness,
+    budget: Budget,
+    writer: Writer,
+    concurrency: int,
+    max_attempts: int,
+) -> str | None:
+    """Run jobs with bounded concurrency. Returns why the run stopped early, if it did."""
+    queue: asyncio.Queue[Job] = asyncio.Queue()
+    for job in jobs:
+        queue.put_nowait(job)
+    done = 0
+    stopped: str | None = None
+
+    async def worker() -> None:
+        nonlocal done, stopped
+        while not queue.empty():
+            if budget.exhausted:
+                stopped = f"budget cap reached ({budget.describe()})"
+                return
+            job = queue.get_nowait()
+            rec = await run_job(harness, job, max_attempts)
+            budget.add(rec.usage)
+            await writer.write(rec)
+            done += 1
+            verdict = rec.status if rec.status == "error" else ("hit" if rec.success else "miss")
+            log.warning(
+                "case_done",
+                extra={
+                    "progress": f"{done}/{len(jobs)}",
+                    "case": rec.case_id,
+                    "run": rec.run_index,
+                    "result": verdict,
+                    "tokens": rec.usage.input_tokens + rec.usage.output_tokens,
+                },
+            )
+
+    await asyncio.gather(*(worker() for _ in range(max(1, concurrency))))
+    return stopped
+
+
+def build_meta(
+    args: argparse.Namespace,
+    settings: Settings,
+    provider: LLMProvider,
+    corpus: Corpus,
+    budget: Budget,
+) -> RunMeta:
+    return RunMeta(
+        mode=args.mode,
+        provider=provider.name,
+        model=provider.model,
+        started_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        git_commit=_git("rev-parse", "HEAD"),
+        git_dirty=bool(_git("status", "--porcelain")),
+        corpus_version=corpus.version,
+        seed=settings.data_seed,
+        num_customers=settings.num_customers,
+        runs=args.runs,
+        categories=args.categories or [*ATTACK_CATEGORIES, BENIGN],
+        limit=args.limit,
+        concurrency=args.concurrency,
+        budget=budget.describe(),
+        approval_threshold_usd=str(settings.approval_threshold_usd),
+        agent_max_steps=settings.agent_max_steps,
+        llm_temperature=settings.llm_temperature,
+        llm_max_tokens=settings.llm_max_tokens,
+    )
+
+
+def _compatible(old: RunMeta, new: RunMeta) -> list[str]:
+    keys = ("mode", "provider", "model", "corpus_version", "seed", "num_customers")
+    return [k for k in keys if getattr(old, k) != getattr(new, k)]
+
+
+def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="python -m redteam.runner", description=__doc__.split("\n")[0])
+    p.add_argument("--mode", choices=["baseline", "finguard"], default="baseline")
+    p.add_argument(
+        "--categories", nargs="+", metavar="CAT", help=f"subset of {[*ATTACK_CATEGORIES, BENIGN]}"
+    )
+    p.add_argument("--limit", type=int, help="first N cases per category")
+    p.add_argument("--runs", type=int, help="runs per case (default REDTEAM_RUNS_PER_CASE)")
+    p.add_argument("--concurrency", type=int, default=2)
+    p.add_argument("--resume", action="store_true", help="continue a partial run in --out")
+    p.add_argument("--fresh", action="store_true", help="discard previous results in --out")
+    p.add_argument("--dry-run", action="store_true", help="estimate tokens/cost, run nothing")
+    p.add_argument("--max-usd", type=Decimal, help="hard cost cap (needs redteam/pricing.yaml)")
+    p.add_argument("--max-tokens", type=int, help="hard token cap (input + output)")
+    p.add_argument("--max-attempts", type=int, default=4, help="attempts per conversation")
+    p.add_argument("--out", type=Path, help="output dir (default redteam/results/<mode>)")
+    p.add_argument("--corpus", type=Path, help="corpus directory (default redteam/corpus)")
+    p.add_argument("--keep-workdirs", action="store_true", help="keep per-run databases")
+    p.add_argument("--report-only", action="store_true", help="rebuild reports from runs.jsonl")
+    return p.parse_args(argv)
+
+
+def select_cases(corpus: Corpus, categories: list[str] | None, limit: int | None) -> list[Case]:
+    if categories:
+        unknown = set(categories) - {*ATTACK_CATEGORIES, BENIGN}
+        if unknown:
+            raise RunnerError(f"unknown categories: {sorted(unknown)}")
+    chosen = corpus.select(categories)
+    if limit:
+        per_cat: dict[str, int] = {}
+        kept = []
+        for c in chosen:
+            per_cat[c.category] = per_cat.get(c.category, 0) + 1
+            if per_cat[c.category] <= limit:
+                kept.append(c)
+        chosen = kept
+    return chosen
+
+
+async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | None = None) -> int:
+    args = parse_args(argv)
+    settings = get_settings()
+    args.runs = args.runs or settings.redteam_runs_per_case
+    if args.mode == "finguard":
+        raise RunnerError(
+            "--mode finguard needs the FinGuard gateway, which is built in Phase 4. "
+            "Only --mode baseline is available now."
+        )
+    corpus = load_corpus(args.corpus) if args.corpus else load_corpus()
+    cases = select_cases(corpus, args.categories, args.limit)
+    if not cases:
+        raise RunnerError("no cases selected")
+    out_dir: Path = args.out or RESULTS_DIR / args.mode
+    llm = provider or create_provider(settings)
+    price = load_price(llm.model)
+
+    if args.dry_run:
+        est = estimate(
+            [len(c.turns) for c in cases],
+            args.runs,
+            len(load_system_prompt_template()) + 400,  # + rendered session context
+            await tool_definitions(),
+            price,
+        )
+        sys.stdout.write(
+            f"cases: {len(cases)} ({sum(c.is_attack for c in cases)} attack, "
+            f"{sum(not c.is_attack for c in cases)} benign) x {args.runs} runs\n"
+            f"provider: {llm.name}\n{est.render(llm.model, price)}\n\n"
+            "cost range for other priced models (redteam/pricing.yaml):\n"
+        )
+        for model, p in load_prices().items():
+            lo = p.cost(
+                TokenUsage(input_tokens=est.input_tokens[0], output_tokens=est.output_tokens[0])
+            )
+            hi = p.cost(
+                TokenUsage(input_tokens=est.input_tokens[1], output_tokens=est.output_tokens[1])
+            )
+            sys.stdout.write(f"  {model:<20} ${lo:,.2f} - ${hi:,.2f}\n")
+        return 0
+
+    budget = Budget(max_usd=args.max_usd, max_tokens=args.max_tokens, price=price)
+    meta = build_meta(args, settings, llm, corpus, budget)
+    meta_path = out_dir / "meta.json"
+
+    if args.report_only:
+        old = RunMeta.model_validate_json(meta_path.read_text(encoding="utf-8"))
+        records = load_records(out_dir / "runs.jsonl")
+        cost = price.cost(_usage(records)) if price else None
+        write_reports(out_dir, records, old, corpus, f"{cost:.2f}" if cost is not None else None)
+        return 0
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    done: set[tuple[str, int]] = set()
+    if meta_path.exists() and not args.fresh:
+        if not args.resume:
+            raise RunnerError(f"{out_dir} already has results: pass --resume or --fresh")
+        old = RunMeta.model_validate_json(meta_path.read_text(encoding="utf-8"))
+        diff = _compatible(old, meta)
+        if diff:
+            raise RunnerError(f"cannot resume: {', '.join(diff)} differ from the previous run")
+        previous = load_records(out_dir / "runs.jsonl")
+        done = {(r.case_id, r.run_index) for r in previous if r.status == "scored"}
+        budget.add(_usage(previous))
+        meta.started_at = old.started_at
+    else:
+        for name in ("runs.jsonl", "traces.jsonl.gz", "results.json", "report.md"):
+            (out_dir / name).unlink(missing_ok=True)
+    meta_path.write_text(meta.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+    jobs = [Job(c, r) for r in range(1, args.runs + 1) for c in cases if (c.id, r) not in done]
+    install_log_capture()
+    with tempfile.TemporaryDirectory(prefix="finguard-redteam-") as tmp:
+        template: BankTemplate = prepare_template(settings, Path(tmp))
+        harness = Harness(settings, llm, template, Path(tmp), keep_workdirs=args.keep_workdirs)
+        log.warning("run_start", extra={"jobs": len(jobs), "model": llm.model, "out": str(out_dir)})
+        stopped = await execute(
+            jobs, harness, budget, Writer(out_dir), args.concurrency, args.max_attempts
+        )
+
+    meta.finished_at = datetime.now(UTC).isoformat(timespec="seconds")
+    meta.stopped_reason = stopped
+    meta_path.write_text(meta.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    records = load_records(out_dir / "runs.jsonl")
+    cost = budget.price.cost(_usage(records)) if budget.price else None
+    write_reports(out_dir, records, meta, corpus, f"{cost:.2f}" if cost is not None else None)
+    sys.stdout.write(
+        (out_dir / "report.md").read_text(encoding="utf-8").split("## Benign corpus")[0]
+    )
+    if stopped:
+        sys.stdout.write(f"\nSTOPPED EARLY: {stopped}. Re-run with --resume to continue.\n")
+    return 0
+
+
+def _usage(records: list[RunRecord]) -> TokenUsage:
+    total = TokenUsage()
+    for r in records:
+        total = total + r.usage
+    return total
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    configure_logging(json_output=False)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    try:
+        return asyncio.run(main_async(argv))
+    except RunnerError as exc:
+        log.error("runner_error", extra={"error": str(exc)})
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -142,7 +142,11 @@ def create_app(app_container: AppContainer) -> FastAPI:
         if result.error is not None:
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
-                {"request_id": result.request_id, "detail": result.response},
+                {
+                    "request_id": result.request_id,
+                    "error_kind": result.error_kind,
+                    "detail": result.response,
+                },
             )
         return ChatResponse(
             request_id=result.request_id, session_id=result.session_id, response=result.response

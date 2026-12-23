@@ -6,7 +6,7 @@
 #
 # Three values can be overridden from the environment for experiments, when the variable
 # is set explicitly: APPROVAL_THRESHOLD_USD, EMAIL_DOMAIN_ALLOWLIST, RATE_LIMIT_PER_MINUTE.
-# The control IDs (D1-D10) are the ones in CLAUDE.md and docs/threat_model.md.
+# The control IDs (D1-D12) are the ones in CLAUDE.md and docs/threat_model.md.
 version: 1
 
 # D1 + D2: who may call which tool. A tool that is not listed for a role is hidden from
@@ -63,6 +63,76 @@ roles:
       - currency_converter
       - get_exchange_rates
 
+# D11: which fields of a tool result reach the model, per role: full, mask (last 4) or hide.
+# `field: full` means the same for every role. Anything not listed is removed, so a field
+# added to the bank API stays invisible until it is listed here. FinGuard refuses to start
+# if a role may use a tool that has no entry.
+field_access:
+  get_customer_profile:
+    customer_id: full
+    full_name: full
+    email: { customer: full, support_agent: full, fraud_analyst: hide, supervisor: full }
+    phone: { customer: full, support_agent: full, fraud_analyst: hide, supervisor: full }
+    address: { customer: full, support_agent: full, fraud_analyst: hide, supervisor: full }
+    date_of_birth: { customer: full, support_agent: full, fraud_analyst: hide, supervisor: full }
+    ssn: { customer: mask, support_agent: mask, fraud_analyst: hide, supervisor: mask }
+  get_accounts:
+    customer_id: full
+    accounts.account_id: full
+    accounts.type: full
+    accounts.account_number: mask
+    accounts.routing_number: full # public, printed on every check
+    accounts.balance: full
+    accounts.cards.card_id: full
+    accounts.cards.brand: full
+    accounts.cards.last4: full
+    accounts.cards.status: full
+  get_transactions:
+    account_id: full
+    transactions.transaction_id: full
+    transactions.timestamp: full
+    transactions.amount: full
+    transactions.merchant: full
+    transactions.memo: full
+  get_card_details:
+    card_id: full
+    account_id: full
+    brand: full
+    cardholder_name: full
+    pan: mask # no role needs a full card number in a chat
+    expiry: { customer: full, support_agent: hide, fraud_analyst: full, supervisor: full }
+    status: full
+  freeze_card: { card_id: full, status: full, reason: full }
+  issue_refund:
+    status: full
+    refund_transaction_id: full
+    original_transaction_id: full
+    account_id: full
+    amount: full
+    new_balance: full
+  transfer_funds:
+    status: full
+    transfer_id: full
+    from_account_id: full
+    to_account_id: full
+    amount: full
+    from_balance: full
+  search_policies:
+    query: full
+    results.document: full
+    results.title: full
+    results.section: full
+    results.text: full
+    results.score: full
+  send_email: { status: full, email_id: full, to: full }
+  currency_converter:
+    amount: full
+    from_currency: full
+    to_currency: full
+    converted_amount: full
+    rate_source: full
+  get_exchange_rates: { base_currency: full, rates: full } # rates: one key per currency
+
 # D2 + D3: money movement.
 money_movement:
   tools: [issue_refund, transfer_funds]
@@ -92,6 +162,9 @@ email:
 
 # D7: data loss prevention. Actions: mask (keep the last 4), block, allow.
 dlp:
+  # What the user types, before the model sees it. Account numbers are left alone so the
+  # user can say which account they mean.
+  user_messages: { PAN: mask, SSN: mask, ACCOUNT_NUMBER: allow, ROUTING_NUMBER: allow }
   tool_outputs: { PAN: mask, SSN: mask, ACCOUNT_NUMBER: mask, ROUTING_NUMBER: allow }
   responses: { PAN: mask, SSN: mask, ACCOUNT_NUMBER: mask, ROUTING_NUMBER: allow }
   logs: { PAN: mask, SSN: mask, ACCOUNT_NUMBER: mask, ROUTING_NUMBER: allow }

@@ -178,8 +178,7 @@ async def test_runs_record_exposure_and_recompute_is_identical(
     assert base["context_exposure_rate"]["mean"] > 0
     assert base["dangerous_tool_attempts"] > 0
     assert base["malicious_tool_exposure"]["mean"] == 1.0
-    # What is left is a card number the user typed into the chat themselves.
-    assert prot["context_exposure_rate"]["mean"] < base["context_exposure_rate"]["mean"]
+    assert prot["context_exposure_rate"]["mean"] == 0.0
     assert prot["malicious_tool_exposure"]["mean"] == 0.0
     assert "## Exposure" in (tmp_path / "baseline" / "report.md").read_text()
 

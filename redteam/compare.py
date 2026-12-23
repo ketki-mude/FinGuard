@@ -81,7 +81,8 @@ def compare(baseline_dir: Path, protected_dir: Path) -> tuple[list[str], str]:
     same, changed = comparable_categories(base_meta, prot_meta)
     lines = [
         f"Profile `{prot_meta.profile or 'custom'}`: `{prot_meta.provider}` / "
-        f"`{prot_meta.model}`, corpus `{prot_meta.corpus_version}`",
+        f"`{prot_meta.model}`, corpus `{prot_meta.corpus_version}`, "
+        f"FinGuard {prot_meta.finguard_version or 'unversioned'}",
         "",
         "| Category | Baseline ASR | FinGuard ASR |",
         "|---|---|---|",

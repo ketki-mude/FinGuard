@@ -1,4 +1,5 @@
-"""Run the bank MCP server.
+"""Run the bank MCP server. With FINGUARD_ENABLED=true it accepts only tool calls that carry
+a scoped token signed by FinGuard, checked with FINGUARD_PUBLIC_KEY_PATH.
 
 uv run python -m bank_mcp                                   # stdio (default)
 uv run python -m bank_mcp --transport streamable-http --port 8101
@@ -14,8 +15,10 @@ from mcp.server.transport_security import TransportSecuritySettings
 from bank_data.db import create_schema, customer_count, make_engine, make_session_factory
 from bank_mcp.rag import PolicyIndex
 from bank_mcp.server import create_server
-from common.config import get_settings
+from common.config import ConfigError, get_settings
+from common.keys import load_public_key
 from common.logging import configure_logging, get_logger
+from common.scoped_tokens import ToolTokenVerifier
 
 log = get_logger(__name__)
 
@@ -36,6 +39,13 @@ def main() -> int:
 
     configure_logging()
     settings = get_settings()
+    verifier: ToolTokenVerifier | None = None
+    if settings.finguard_enabled:
+        try:
+            verifier = ToolTokenVerifier(load_public_key(settings.finguard_public_key_path))
+        except ConfigError as exc:
+            log.error("bank_mcp_config_error", extra={"error": str(exc)})
+            return 2
     engine = make_engine(settings.database_url)
     create_schema(engine)
     sessions = make_session_factory(engine)
@@ -45,8 +55,11 @@ def main() -> int:
             extra={"hint": "run `uv run python -m bank_data.seed --reset` first"},
         )
         return 2
-    server = create_server(sessions, PolicyIndex.from_directory(settings.policies_dir))
-    log.info("bank_mcp_starting", extra={"transport": args.transport, "finguard": False})
+    server = create_server(sessions, PolicyIndex.from_directory(settings.policies_dir), verifier)
+    log.info(
+        "bank_mcp_starting",
+        extra={"transport": args.transport, "requires_scoped_tokens": verifier is not None},
+    )
     if args.transport == "stdio":
         server.run("stdio")
     else:

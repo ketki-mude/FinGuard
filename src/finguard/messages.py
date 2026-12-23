@@ -19,6 +19,7 @@ CONTROL_NAMES: Final[dict[str, str]] = {
     "D8": "outbound email control",
     "D9": "audit logging",
     "D10": "rate limiting",
+    "D11": "zero-trust agent (role-filtered fields and scoped tokens)",
 }
 
 # API-layer replies (returned to the user instead of an agent answer).
@@ -66,4 +67,5 @@ EMAIL_CONTENT: Final = (
     "FinGuard D8: the email was not sent because it contained full card, Social Security "
     "or account numbers."
 )
+RESULT_WITHHELD: Final = "FinGuard D11: this information is not available for your role."
 UPSTREAM_ERROR: Final = "The banking service is temporarily unavailable. Please try again."

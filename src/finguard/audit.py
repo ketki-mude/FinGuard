@@ -33,7 +33,7 @@ from typing import Any, Literal
 from finguard.dlp import ALL_MASK, Dlp
 
 GENESIS_HASH = "sha256:" + "0" * 64
-Decision = Literal["allow", "block", "hold", "redact", "neutralize", "quarantine", "info"]
+Decision = Literal["allow", "block", "hold", "redact", "neutralize", "filter", "quarantine", "info"]
 
 
 @dataclass(frozen=True)

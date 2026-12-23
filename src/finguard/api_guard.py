@@ -1,6 +1,7 @@
 """FinGuard's API-layer controls, plugged into ChatService as its ChatGuard.
 
   check_input   D9 audit the request, D10 per-user rate limit, D6 injection detection
+  prepare_message  D7 mask PAN/SSN the user typed, before the model sees them
   check_output  D7 mask PAN/SSN/account numbers in the reply before it leaves the API
   redact_for_log  D7 for the application log lines ChatService writes
 
@@ -124,6 +125,24 @@ class FinGuardChatGuard:
             )
             return messages.INPUT_BLOCKED
         return None
+
+    async def prepare_message(
+        self, principal: PrincipalLike, message: str, recorder: TraceRecorder
+    ) -> str:
+        redaction = self.dlp.redact(message, self.policy.dlp.user_messages)
+        if redaction.changed:
+            counts = dict(redaction.counts)
+            reason = "masked " + ", ".join(sorted(counts))
+            self._audit(
+                recorder,
+                principal,
+                "request.redacted",
+                "redact",
+                "D7",
+                {"reason": reason, "counts": counts},
+            )
+            recorder.add(GuardEvent(control_id="D7", action="redact", detail=reason))
+        return redaction.text
 
     async def check_output(
         self, principal: PrincipalLike, response: str, recorder: TraceRecorder

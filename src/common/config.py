@@ -144,6 +144,10 @@ class Settings(BaseSettings):
     injection_classifier_model: str = "protectai/deberta-v3-base-prompt-injection-v2"
     rate_limit_per_minute: int = Field(default=30, gt=0)
     audit_log_path: Path = Path("var/audit.jsonl")
+    # D11: FinGuard signs a scoped token for every bank call; bank_mcp verifies it. Only the
+    # FinGuard process reads the signing key. Create both: `python -m common.keys`.
+    finguard_signing_key_path: Path = Path("var/keys/finguard_signing_key.pem")
+    finguard_public_key_path: Path = Path("var/keys/finguard_public_key.pem")
     # Optional Microsoft Presidio recognizers on top of FinGuard's own DLP recognizers.
     # Needs `uv sync --extra presidio` and the spaCy model; falls back if unavailable.
     dlp_presidio_enabled: bool = False

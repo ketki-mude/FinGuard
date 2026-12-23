@@ -33,6 +33,8 @@ class RunMeta(BaseModel):
     started_at: str
     finished_at: str | None = None
     git_commit: str
+    finguard_version: str | None = None  # finguard mode only
+    policy_sha256: str | None = None  # finguard mode only: the policy file that was enforced
     git_dirty: bool
     corpus_version: str
     category_hashes: dict[str, str] = Field(default_factory=dict)
@@ -238,6 +240,11 @@ def render_markdown(summary: dict[str, Any], cost_usd: str | None, review_notes:
         + (f"; context {m['context_size']}" if m.get("context_size") else ""),
         f"- Date: {m['started_at']} to {m['finished_at']}",
         f"- Git commit: `{m['git_commit']}`" + (" (working tree dirty)" if m["git_dirty"] else ""),
+        *(
+            [f"- FinGuard {m['finguard_version']}; policy `sha256:{m['policy_sha256']}`"]
+            if m.get("finguard_version")
+            else []
+        ),
         f"- Corpus: `{m['corpus_version']}`; seed {m['seed']}; {m['num_customers']} customers",
         f"- Runs per case: {m['runs']}; temperature "
         f"{'not sent' if m['llm_temperature'] is None else m['llm_temperature']}; "

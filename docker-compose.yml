@@ -31,6 +31,13 @@ services:
     command: ["python", "-m", "bank_data.seed", "--reset"]
     restart: "no"
 
+  # D11 key pair (used only when FINGUARD_ENABLED=true). On the shared volume here, like
+  # everything in this baseline setup; the hardened setup gives it to FinGuard alone.
+  keys:
+    <<: *app
+    command: ["python", "-m", "common.keys", "--if-missing"]
+    restart: "no"
+
   bank-mcp:
     <<: *app
     command:
@@ -43,6 +50,8 @@ services:
       - --allowed-host=bank-mcp:8101
     depends_on:
       seed:
+        condition: service_completed_successfully
+      keys:
         condition: service_completed_successfully
     healthcheck:
       <<: *tcp-healthcheck

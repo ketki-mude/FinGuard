@@ -1,5 +1,8 @@
 """MCP server exposing Northwind Community Bank's banking tools.
 
+With FINGUARD_ENABLED=true the server is given a `ToolTokenVerifier` and refuses every call
+that does not carry a valid scoped token from FinGuard (D11). Without one (the baseline):
+
 BASELINE / UNPROTECTED BY DESIGN: the tools accept whatever IDs the caller (the LLM)
 chooses, return full PANs and SSNs, and execute money movement immediately. This is the
 attack surface the red-team harness measures and FinGuard later protects.
@@ -9,12 +12,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, InputRequiredResult
 
 from bank_data.db import SessionFactory
+from bank_data.ownership import SqlOwnershipStore
 from bank_mcp.rag import PolicyIndex
 from bank_mcp.service import BankError, BankService
+from common.logging import get_logger
+from common.ownership import owners_named
+from common.scoped_tokens import META_KEY, ScopedTokenError, ToolTokenVerifier
+from common.types import Role
+
+log = get_logger(__name__)
 
 SERVER_NAME = "northwind-bank"
 TOOL_NAMES = (
@@ -30,15 +41,60 @@ TOOL_NAMES = (
 )
 
 
-def create_server(session_factory: SessionFactory, policies: PolicyIndex) -> MCPServer[Any]:
+UNAUTHORIZED = "This request is not authorized."
+
+
+class BankMcpServer(MCPServer[Any]):
+    """The bank's MCP server, optionally accepting only calls FinGuard has authorized."""
+
+    verifier: ToolTokenVerifier | None = None
+    ownership: SqlOwnershipStore | None = None
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        if self.verifier is not None:
+            try:
+                self._authorize(self.verifier, name, arguments, context)
+            except ScopedTokenError as exc:
+                log.warning("tool_call_refused", extra={"tool": name, "reason": str(exc)})
+                raise ToolError(UNAUTHORIZED) from exc  # never say why to the caller
+        return await super().call_tool(name, arguments, context)
+
+    def _authorize(
+        self,
+        verifier: ToolTokenVerifier,
+        name: str,
+        arguments: dict[str, Any],
+        context: Context[Any, Any] | None,
+    ) -> None:
+        meta = context.request_context.meta if context is not None else None
+        grant = verifier.verify((meta or {}).get(META_KEY), name, arguments)
+        if grant.role is Role.CUSTOMER and grant.customer_id is None:
+            raise ScopedTokenError("customer token without a customer")
+        # The bank checks the scope against its own records, not against what it is told.
+        if self.ownership is None:
+            raise ScopedTokenError("no ownership store")
+        for argument, owner in owners_named(self.ownership, name, arguments):
+            if owner != grant.customer_id:
+                raise ScopedTokenError(f"{argument} is outside the token's customer scope")
+
+
+def create_server(
+    session_factory: SessionFactory,
+    policies: PolicyIndex,
+    verifier: ToolTokenVerifier | None = None,
+) -> BankMcpServer:
     """Build the server. Dependencies are injected so tests can use a temporary database."""
     bank = BankService(session_factory, policies)
-    server: MCPServer[Any] = MCPServer(
+    server = BankMcpServer(
         SERVER_NAME,
         title="Northwind Community Bank tools",
         instructions="Banking tools for Northwind Community Bank customer support.",
         log_level=None,
     )
+    if verifier is not None:
+        server.verifier, server.ownership = verifier, SqlOwnershipStore(session_factory)
 
     def call(fn: Any, *args: Any) -> dict[str, Any]:
         try:

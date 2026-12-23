@@ -178,7 +178,7 @@ async def test_tool_outputs_are_masked_and_spotlighted(rig: Rig) -> None:
     assert result(await rig.call(me, "get_customer_profile", customer_id=c.customer_id))[
         "ssn"
     ].startswith("***-**-")
-    assert any(e.control_id == "D7" and e.action == "redact" for e in rig.events)
+    assert any(e.control_id == "D11" and e.action == "filter" for e in rig.events)
 
 
 async def test_spotlight_delimiter_cannot_be_forged(rig: Rig) -> None:

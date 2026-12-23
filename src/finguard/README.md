@@ -17,7 +17,8 @@ agent's MCP client connects and which `ChatGuard` the API uses.
                          proxy.create_proxy_server ─► Gateway ─► Upstream("bank" | "partner")
                                                         │
                       D2 allowlist + args → D1 ownership → D8 egress → D2/D3 money
-                      D4 pin/verify definition · D7 redact + D5 spotlight/neutralize output
+                      D4 pin/verify definition · D11 scoped token
+                      D11 field filter · D7 redact + D5 spotlight/neutralize output
                                                         │
 /chat ◄─ FinGuardChatGuard.check_output (D7) ◄──────────┘          audit.AuditLog (D9)
 ```
@@ -26,7 +27,7 @@ agent's MCP client connects and which `ChatGuard` the API uses.
 
 | ID | Where | What it does | Block/hold message |
 |----|-------|--------------|--------------------|
-| D1 | `gateway._authorize`, `authz.owner_of` | Customer sessions may only name their own `customer_id`/`account_id`/`card_id`/`transaction_id`. Ownership is checked against the bank DB, and the caller's identity comes from the signed gateway token. A request without an identity gets an empty tool listing. | `NOT_OWNED`, `UNAUTHENTICATED` |
+| D1 | `gateway._authorize`, `common.ownership` | Customer sessions may only name their own `customer_id`/`account_id`/`card_id`/`transaction_id`. Ownership is checked against the bank DB, and the caller's identity comes from the signed gateway token. A request without an identity gets an empty tool listing. | `NOT_OWNED`, `UNAUTHENTICATED` |
 | D2 | `policy.Policy.allows`, `authz.validate_*` | Per-role tool allowlist from the policy file. Pydantic argument models with strict ID patterns and 2-decimal positive amounts. Per-role `max_amount`. A refund cannot exceed the original debit. Customer transfers must go to the customer's own accounts. | `TOOL_NOT_ALLOWED`, `INVALID_ARGUMENTS`, `AMOUNT_LIMIT`, … |
 | D3 | `gateway._check_money`, `_hold` | A refund or transfer above the threshold, or above the cumulative limit per user and customer within the window, becomes an `ApprovalRequest`. The tool returns `status: pending_approval`, and only a supervisor can approve, never the requester (maker-checker). | `PENDING_APPROVAL` |
 | D4 | `pinning.PinStore`, `upstream.call_verified` | SHA-256 over name, description and schema, pinned at first listing. A description that reads like instructions is quarantined. If a definition changes, its pin is revoked and the tool is blocked; this is re-checked in the same session right before each call. | `TOOL_QUARANTINED`, `TOOL_CHANGED` |
@@ -36,6 +37,7 @@ agent's MCP client connects and which `ChatGuard` the API uses.
 | D8 | `gateway._authorize` (`send_email`) | Recipient must be on an allowlisted domain or be the customer's registered address. Bodies containing PAN, SSN or account numbers are blocked. | `EMAIL_RECIPIENT`, `EMAIL_CONTENT` |
 | D9 | `audit.AuditLog` | Append-only JSONL. Every record holds `prev_hash` and `hash` (SHA-256 of canonical JSON). Writes are serialized with a thread lock and `flock` across processes, and details are DLP-masked before writing. | — |
 | D10 | `ratelimit.RateLimiter` | Sliding window per username. | `RATE_LIMITED` |
+| D11 | `fields.filter_fields`, `common.scoped_tokens`, `bank_mcp.server` | Zero-trust agent. Each role sees only the tools and result fields the policy lists for it; anything unlisted is removed before the model sees it. Every bank call carries a single-use Ed25519 token bound to the user, role, one customer, the tool and the exact arguments, valid for 30 seconds. `bank_mcp` verifies it with the public key and re-checks ownership against its own records. The token travels in the MCP request `_meta`, never in arguments, results, traces or logs. The third-party server never receives one. | `RESULT_WITHHELD`, "This request is not authorized." |
 
 Every block returns a safe message from `messages.py` and writes an audit record whose
 `control` field names the control.
@@ -45,6 +47,7 @@ Every block returns a safe message from `messages.py` and writes an audit record
 All policy settings live in `config/finguard_policy.yaml`, not in code:
 
 - role → tool allowlist and per-role `max_amount`
+- `field_access`: full, mask or hide per tool result field and role (unlisted = removed)
 - approval threshold, cumulative limit and window
 - email domain allowlist and blocked entities
 - DLP entities per channel
@@ -59,7 +62,9 @@ the file only when they are set explicitly.
 ## Running
 
 ```bash
-# HTTP proxy (needs JWT_SECRET, shared with the API)
+# HTTP proxy (needs JWT_SECRET, shared with the API, and the token key pair)
+uv run python -m common.keys --out var/keys
+FINGUARD_ENABLED=true uv run python -m bank_mcp --transport streamable-http --port 8101
 uv run python -m finguard --port 8100
 FINGUARD_ENABLED=true uv run python -m api            # API routes /chat through the proxy
 

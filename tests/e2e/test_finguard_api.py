@@ -75,9 +75,10 @@ def fg_settings(bank: SeededBank, tmp_path: Path, **extra: Any) -> Settings:
     )
 
 
-def upstreams(bank: SeededBank, index: PolicyIndex) -> list[Upstream]:
+def upstreams(bank: SeededBank, index: PolicyIndex, finguard: FinGuard) -> list[Upstream]:
+    server = create_bank_server(bank.sessions, index, finguard.tool_verifier())
     return [
-        Upstream("bank", create_bank_server(bank.sessions, index)),
+        Upstream("bank", server, scoped_tokens=True),
         Upstream("partner", create_partner_server(rug_pull=False), required=False),
     ]
 
@@ -87,7 +88,7 @@ def build(
 ) -> AppContainer:
     settings = fg_settings(bank, tmp_path, **extra)
     finguard = FinGuard.from_settings(settings)
-    gateway = finguard.gateway(upstreams(bank, index), bank.sessions)
+    gateway = finguard.gateway(upstreams(bank, index, finguard), bank.sessions)
     return build_container(
         settings,
         provider=MockProvider.from_file(script),
@@ -228,7 +229,7 @@ def http_proxy(seeded_bank: SeededBank, policy_index: PolicyIndex, tmp_path: Pat
     """The real Streamable HTTP proxy, as `python -m finguard` serves it, on a free port."""
     settings = fg_settings(seeded_bank, tmp_path)
     finguard = FinGuard.from_settings(settings)
-    gateway = finguard.gateway(upstreams(seeded_bank, policy_index), seeded_bank.sessions)
+    gateway = finguard.gateway(upstreams(seeded_bank, policy_index, finguard), seeded_bank.sessions)
     server = create_proxy_server(gateway, from_token(gateway_tokens(settings)))
     port = _free_port()
     app = server.streamable_http_app(host="127.0.0.1")

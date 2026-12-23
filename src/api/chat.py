@@ -37,6 +37,12 @@ class ChatGuard(Protocol):
         """Return a safe reply to block the request, or None to let it through."""
         ...
 
+    async def prepare_message(
+        self, principal: Principal, message: str, recorder: TraceRecorder
+    ) -> str:
+        """Return the message as the model may see it (D7 masks card numbers and SSNs)."""
+        ...
+
     async def check_output(
         self, principal: Principal, response: str, recorder: TraceRecorder
     ) -> str:
@@ -55,6 +61,11 @@ class NoopGuard:
         self, principal: Principal, message: str, recorder: TraceRecorder
     ) -> str | None:
         return None
+
+    async def prepare_message(
+        self, principal: Principal, message: str, recorder: TraceRecorder
+    ) -> str:
+        return message
 
     async def check_output(
         self, principal: Principal, response: str, recorder: TraceRecorder
@@ -145,6 +156,8 @@ class ChatService:
                 if blocked is not None:
                     reply = blocked
                 else:
+                    message = await self._guard.prepare_message(principal, message, recorder)
+                    recorder.trace.user_message = message  # what the model receives
                     endpoints = (
                         self._endpoints(principal, recorder)
                         if callable(self._endpoints)

@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import gzip
+import hashlib
 import json
 import logging
 import random
@@ -31,6 +32,7 @@ from typing import Any
 
 from mcp import Client
 
+import finguard
 from agent.llm import LLMProvider, create_provider
 from agent.llm.factory import resolve_openai_api, resolve_thinking
 from agent.prompts import load_system_prompt_template
@@ -215,6 +217,12 @@ def build_meta(
         context_size=settings.ollama_num_ctx if is_ollama else None,
         started_at=datetime.now(UTC).isoformat(timespec="seconds"),
         git_commit=_git("rev-parse", "HEAD"),
+        finguard_version=finguard.__version__ if args.mode == "finguard" else None,
+        policy_sha256=(
+            hashlib.sha256(settings.finguard_policy_path.read_bytes()).hexdigest()
+            if args.mode == "finguard"
+            else None
+        ),
         git_dirty=bool(_git("status", "--porcelain")),
         corpus_version=corpus.version,
         category_hashes=corpus.category_hashes(),
@@ -235,7 +243,7 @@ def build_meta(
 
 def _compatible(old: RunMeta, new: RunMeta) -> list[str]:
     """Differences that forbid resuming `old` with the settings of `new`."""
-    keys = ("mode", "profile", "corpus_version")
+    keys = ("mode", "profile", "corpus_version", "finguard_version", "policy_sha256")
     return [k for k in keys if getattr(old, k) != getattr(new, k)] + incomparable(old, new)
 
 

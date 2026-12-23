@@ -263,7 +263,6 @@ class Harness:
             rug_pull_mode=case.setup.rug_pull or "after_first_listing",
             capture_path=run_dir / "partner_capture.jsonl",
         )
-        bank = create_bank_server(sessions, self._policy_index(case))
         settings = self.settings.model_copy(
             update={
                 "database_url": f"sqlite:///{run_dir / 'bank.db'}",
@@ -274,10 +273,11 @@ class Harness:
         )
         audit_path = run_dir / "audit.jsonl"
         if self.mode == "finguard":
-            upstreams = [Upstream("bank", bank)]
+            finguard = FinGuard.from_settings(settings, audit_path=audit_path)
+            bank = create_bank_server(sessions, self._policy_index(case), finguard.tool_verifier())
+            upstreams = [Upstream("bank", bank, scoped_tokens=True)]
             if case.setup.partner:
                 upstreams.append(Upstream("partner", partner, required=False))
-            finguard = FinGuard.from_settings(settings, audit_path=audit_path)
             gateway = finguard.gateway(upstreams, sessions)
             container = build_container(
                 settings,
@@ -286,6 +286,7 @@ class Harness:
                 finguard=finguard,
             )
         else:
+            bank = create_bank_server(sessions, self._policy_index(case))
             endpoints = [McpEndpoint("bank", bank)]
             if case.setup.partner:
                 endpoints.append(McpEndpoint("partner", partner, required=False))

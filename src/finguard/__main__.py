@@ -19,6 +19,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from bank_data.db import create_schema, make_engine, make_session_factory
 from common.config import ConfigError, get_settings
+from common.keys import load_signing_key
 from common.logging import configure_logging, get_logger
 from finguard.dlp import install_log_redaction
 from finguard.proxy import create_proxy_server, from_token
@@ -44,16 +45,17 @@ def main() -> int:
     settings = get_settings()
     try:
         tokens = gateway_tokens(settings)
+        signing_key = load_signing_key(settings.finguard_signing_key_path)
     except ConfigError as exc:
         log.error("finguard_config_error", extra={"error": str(exc)})
         return 2
-    finguard = FinGuard.from_settings(settings)
+    finguard = FinGuard.from_settings(settings, signing_key=signing_key)
     for handler in logging.getLogger().handlers:
         install_log_redaction(handler, finguard.dlp)
 
     engine = make_engine(settings.database_url)
     create_schema(engine)
-    upstreams = [Upstream("bank", settings.bank_mcp_url)]
+    upstreams = [Upstream("bank", settings.bank_mcp_url, scoped_tokens=True)]
     if settings.partner_mcp_enabled:
         upstreams.append(Upstream("partner", settings.partner_mcp_url, required=False))
     gateway = finguard.gateway(upstreams, make_session_factory(engine))

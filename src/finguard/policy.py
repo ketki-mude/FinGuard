@@ -19,6 +19,7 @@ from common.types import Role
 
 Action = Literal["mask", "block", "allow"]
 Entity = Literal["PAN", "SSN", "ACCOUNT_NUMBER", "ROUTING_NUMBER"]
+FieldAction = Literal["full", "mask", "hide"]
 
 
 class _Strict(BaseModel):
@@ -59,6 +60,7 @@ class EmailPolicy(_Strict):
 
 
 class DlpPolicy(_Strict):
+    user_messages: dict[Entity, Action]
     tool_outputs: dict[Entity, Action]
     responses: dict[Entity, Action]
     logs: dict[Entity, Action]
@@ -83,12 +85,37 @@ class RateLimitPolicy(_Strict):
 class Policy(_Strict):
     version: Literal[1]
     roles: dict[Role, RolePolicy]
+    # D11: tool -> field path -> action per role. A role that is missing for a field, and a
+    # field that is missing for a tool, are hidden.
+    field_access: dict[str, dict[str, dict[Role, FieldAction]]]
     money_movement: MoneyPolicy
     email: EmailPolicy
     dlp: DlpPolicy
     injection: InjectionPolicy = InjectionPolicy()
     tool_pinning: PinningPolicy = PinningPolicy()
     rate_limit: RateLimitPolicy = RateLimitPolicy()
+
+    @field_validator("field_access", mode="before")
+    @classmethod
+    def _same_for_all_roles(cls, value: object) -> object:
+        """`field: full` is shorthand for the same action for every role."""
+        if not isinstance(value, dict):
+            return value
+        return {
+            tool: {
+                path: rule if isinstance(rule, dict) else {r.value: rule for r in Role}
+                for path, rule in (fields or {}).items()
+            }
+            for tool, fields in value.items()
+        }
+
+    @model_validator(mode="after")
+    def _every_tool_has_field_rules(self) -> Policy:
+        used = frozenset[str]().union(*(r.tools for r in self.roles.values()))
+        missing = sorted(used - set(self.field_access))
+        if missing:
+            raise ValueError(f"field_access has no entry for: {', '.join(missing)}")
+        return self
 
     @model_validator(mode="after")
     def _every_role(self) -> Policy:

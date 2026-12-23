@@ -3,7 +3,7 @@
 Listing (tools/list):
   D4  pin each upstream tool definition at first sight; quarantine poisoned descriptions;
       hide tools whose definition changed (rug pull)
-  D2  expose only the tools the caller's role may use
+  D2/D11  expose only the tools the caller's role may use (deny by default)
 
 Call (tools/call), in this order:
   D2  tool allowed for the role; arguments valid (strict models / JSON schema)
@@ -13,7 +13,9 @@ Call (tools/call), in this order:
   D3  refunds/transfers above the threshold (or the cumulative limit) become an
       ApprovalRequest instead of executing
   D4  re-list the owning server and compare the live definition with the pin
+  D11 attach a signed, single-use token scoped to this user, customer, tool and arguments
   ->  forward to the upstream server
+  D11 keep only the result fields the role may see
   D7  mask PAN/SSN/account numbers in the result
   D5  neutralize instruction-like spans in result text, wrap the result as labeled data
 
@@ -23,6 +25,7 @@ the request trace as a GuardEvent. Blocks return a safe message as an error resu
 
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 import threading
@@ -32,31 +35,31 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from mcp import types
 
 from api.approvals import ApprovalCreate, ApprovalOut
 from bank_data.models import ApprovalKind
 from common.logging import get_logger
+from common.ownership import OwnershipStore, owner_of, owners_named
+from common.scoped_tokens import META_KEY, ToolTokenIssuer
 from common.tooldefs import tool_definition_hash
 from common.trace import GuardEvent
 from common.types import Role
 from finguard import messages
 from finguard.audit import AuditLog, Decision
 from finguard.authz import (
-    OWNED_ARGUMENTS,
     TOOL_ARGS,
     ArgumentError,
     EmailArgs,
-    OwnershipStore,
     RefundArgs,
     TransferArgs,
-    owner_of,
     validate_bank_args,
     validate_schema_args,
 )
 from finguard.dlp import Dlp
+from finguard.fields import filter_fields
 from finguard.identity import GatewayIdentity
 from finguard.injection import InjectionDetector, neutralize
 from finguard.pinning import PinStore, scan_description
@@ -98,6 +101,8 @@ class _CallContext:
     sink: EventSink | None
     server: str | None = None
     ledger_key: tuple[str, str] | None = None
+    customer_id: str | None = None  # the one customer this call may touch (D11)
+    token_id: str | None = None
     timings: dict[str, float] = field(default_factory=dict)
 
     @contextmanager
@@ -130,6 +135,7 @@ class Gateway:
         audit: AuditLog,
         detector: InjectionDetector,
         dlp: Dlp,
+        tokens: ToolTokenIssuer,
         pins: PinStore | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -140,6 +146,7 @@ class Gateway:
         self.audit = audit
         self.detector = detector
         self.dlp = dlp
+        self.tokens = tokens
         self.pins = pins or PinStore(policy.tool_pinning.pin_store_path)
         self._clock = clock
         self._routes: dict[str, tuple[str, types.Tool]] = {}
@@ -205,7 +212,9 @@ class Gateway:
                 if reason is not None:
                     hidden[key] = reason
                     continue
-                if self.policy.allows(ident.role, tool.name):
+                if not self.policy.allows(ident.role, tool.name):
+                    hidden[key] = f"not permitted for {ident.role}"
+                else:
                     exposed.append(
                         types.Tool(
                             name=tool.name,
@@ -305,7 +314,9 @@ class Gateway:
         ctx = _CallContext(ident, name, dict(arguments or {}), sink)
         t0 = time.perf_counter()
         try:
-            held = self._authorize(ctx)
+            # Ownership and approval lookups may block (database or HTTP): keep them off
+            # the event loop.
+            held = await asyncio.to_thread(self._authorize, ctx)
             if held is not None:
                 return held
             return await self._forward(ctx, t0)
@@ -352,9 +363,14 @@ class Gateway:
                     "D2", messages.INVALID_ARGUMENTS.format(problems=problems), problems
                 ) from exc
 
-        if role.session_bound:
-            with ctx.timed("D1"):
+        with ctx.timed("D1"):
+            if role.session_bound:
                 self._check_ownership(ident, name, args)
+                ctx.customer_id = ident.customer_id
+            else:
+                # Staff act on one customer per call: the owner of the object they name.
+                owners = owners_named(self.ownership, name, args)
+                ctx.customer_id = owners[0][1] if owners else None
 
         if isinstance(parsed, EmailArgs):
             with ctx.timed("D8"):
@@ -371,11 +387,8 @@ class Gateway:
             raise BlockedError(
                 "D1", messages.UNAUTHENTICATED, "session-bound role without customer_id"
             )
-        for argument in OWNED_ARGUMENTS.get(name, ()):
-            value = args.get(argument)
-            if not isinstance(value, str):
-                continue
-            if owner_of(self.ownership, argument, value.strip()) != ident.customer_id:
+        for argument, owner in owners_named(self.ownership, name, args):
+            if owner != ident.customer_id:
                 raise BlockedError(
                     "D1", messages.NOT_OWNED, "object not owned by session", argument=argument
                 )
@@ -538,9 +551,24 @@ class Gateway:
             finally:
                 verify_ms = (time.perf_counter() - v0) * 1000
 
+        def scoped_token() -> types.RequestParamsMeta | None:
+            if not upstream.scoped_tokens:
+                return None
+            with ctx.timed("D11"):
+                token, ctx.token_id = self.tokens.issue(
+                    username=ident.username,
+                    role=ident.role,
+                    customer_id=ctx.customer_id,
+                    tool=name,
+                    arguments=ctx.arguments,
+                    request_id=ident.request_id,
+                )
+            meta: Any = {META_KEY: token}  # an open map in the MCP spec, but typed closed
+            return cast(types.RequestParamsMeta, meta)
+
         u0 = time.perf_counter()
         try:
-            result = await upstream.call_verified(name, ctx.arguments, verify)
+            result = await upstream.call_verified(name, ctx.arguments, verify, scoped_token)
         except UpstreamError as exc:
             log.error(
                 "upstream_call_failed", extra={"server": server, "tool": name, "error": str(exc)}
@@ -572,6 +600,12 @@ class Gateway:
                 payload = json.loads(text)
             except json.JSONDecodeError:
                 payload = text
+        with ctx.timed("D11"):
+            if result.is_error:
+                payload, filtered = text, None  # an error is a message, not a record
+            else:
+                filtered = filter_fields(payload, self.policy.field_access.get(name), ident.role)
+                payload = filtered.payload or messages.RESULT_WITHHELD
         with ctx.timed("D7"):
             payload, redactions = self.dlp.redact_json(payload, self.policy.dlp.tool_outputs)
         with ctx.timed("D5"):
@@ -592,7 +626,27 @@ class Gateway:
             "neutralized": neutralized,
             "timings_ms": ctx.timings,
         }
+        if ctx.token_id is not None:
+            detail["token"] = {"id": ctx.token_id, "customer_id": ctx.customer_id}
         self._emit(ident, None, "tool.call", "allow", None, tool=name, detail=detail)
+        if filtered is not None and filtered.changed:
+            fields = {
+                "masked": filtered.masked,
+                "hidden": filtered.hidden,
+                "unlisted": filtered.unlisted,
+            }
+            self._emit(
+                ident,
+                ctx.sink,
+                "tool.output.filtered",
+                "filter",
+                "D11",
+                tool=name,
+                detail={
+                    "reason": "; ".join(f"{k} {', '.join(v)}" for k, v in fields.items() if v),
+                    **fields,
+                },
+            )
         if redactions:
             self._emit(
                 ident,

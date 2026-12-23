@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from mcp.client._transport import TransportStreams
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
@@ -25,11 +26,12 @@ from agent.tools import McpEndpoint
 from api.approvals import ApprovalService
 from api.security import Principal
 from bank_data.db import SessionFactory
+from bank_data.ownership import SqlOwnershipStore
 from common.config import ConfigError, Settings
+from common.scoped_tokens import ToolTokenIssuer, ToolTokenVerifier
 from common.trace import TraceRecorder
 from finguard.api_guard import FinGuardChatGuard
 from finguard.audit import AuditLog
-from finguard.authz import SqlOwnershipStore
 from finguard.dlp import Dlp, build_dlp
 from finguard.gateway import Gateway
 from finguard.identity import GatewayIdentity, GatewayTokens
@@ -49,9 +51,17 @@ class FinGuard:
     detector: LayeredDetector
     audit: AuditLog
     guard: FinGuardChatGuard
+    signing_key: Ed25519PrivateKey
 
     @classmethod
-    def from_settings(cls, settings: Settings, audit_path: Path | None = None) -> FinGuard:
+    def from_settings(
+        cls,
+        settings: Settings,
+        audit_path: Path | None = None,
+        signing_key: Ed25519PrivateKey | None = None,
+    ) -> FinGuard:
+        """`signing_key`: the proxy process passes the key from its key file. In-process
+        setups (tests, red team) omit it and get a throwaway key per instance."""
         policy = load_policy(settings)
         dlp = build_dlp(settings.dlp_presidio_enabled, settings.dlp_spacy_model)
         detector = build_detector(
@@ -62,7 +72,12 @@ class FinGuard:
         audit = AuditLog(audit_path or settings.audit_log_path, dlp)
         limiter = RateLimiter(policy.rate_limit.requests_per_minute)
         guard = FinGuardChatGuard(policy, detector, dlp, limiter, audit)
-        return cls(policy, dlp, detector, audit, guard)
+        key = signing_key or Ed25519PrivateKey.generate()
+        return cls(policy, dlp, detector, audit, guard, key)
+
+    def tool_verifier(self) -> ToolTokenVerifier:
+        """What the bank server needs to check this instance's tokens (public key only)."""
+        return ToolTokenVerifier(self.signing_key.public_key())
 
     def gateway(self, upstreams: list[Upstream], sessions: SessionFactory) -> Gateway:
         return Gateway(
@@ -73,6 +88,7 @@ class FinGuard:
             audit=self.audit,
             detector=self.detector,
             dlp=self.dlp,
+            tokens=ToolTokenIssuer(self.signing_key),
         )
 
 

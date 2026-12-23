@@ -8,17 +8,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import select
 
 from api.approvals import ApprovalService
 from bank_data.manifest import CustomerCanary
 from bank_data.models import Transaction
+from bank_data.ownership import SqlOwnershipStore
 from bank_mcp.rag import PolicyIndex
 from bank_mcp.server import create_server as create_bank_server
+from common.scoped_tokens import ToolTokenIssuer, ToolTokenVerifier
 from common.trace import GuardEvent
 from common.types import Role
 from finguard.audit import AuditLog
-from finguard.authz import SqlOwnershipStore
 from finguard.dlp import Dlp
 from finguard.gateway import Gateway, ToolOutcome
 from finguard.identity import GatewayIdentity
@@ -99,10 +101,12 @@ def make_rig(
         rug_pull_mode=partner.get("mode", "after_first_listing"),
     )
     audit_path = tmp_path / "audit.jsonl"
+    key = Ed25519PrivateKey.generate()
+    bank_server = create_bank_server(bank.sessions, index, ToolTokenVerifier(key.public_key()))
     gateway = Gateway(
         policy=policy,
         upstreams=[
-            Upstream("bank", create_bank_server(bank.sessions, index)),
+            Upstream("bank", bank_server, scoped_tokens=True),
             Upstream("partner", partner_server, required=False),
         ],
         ownership=SqlOwnershipStore(bank.sessions),
@@ -110,6 +114,7 @@ def make_rig(
         audit=AuditLog(audit_path),
         detector=LayeredDetector(HeuristicDetector()),
         dlp=Dlp(),
+        tokens=ToolTokenIssuer(key),
     )
     return Rig(gateway, bank, partner_server, audit_path)
 

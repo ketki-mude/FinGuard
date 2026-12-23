@@ -182,3 +182,15 @@ class OutboxEmail(Base):
     subject: Mapped[str] = mapped_column(String(256))
     body: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class User(Base):
+    """A demo login for the API. Customers are linked to their Customer row."""
+
+    __tablename__ = "users"
+
+    username: Mapped[str] = mapped_column(String(64), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(128))
+    role: Mapped[str] = mapped_column(String(32))
+    customer_id: Mapped[str | None] = mapped_column(ForeignKey("customers.id"), default=None)
+    password_hash: Mapped[str] = mapped_column(String(256))

@@ -1,0 +1,162 @@
+"""Real SDK clients against a mocked HTTP transport: checks request shape and parsing
+without any network access or API key."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import anthropic
+import httpx2
+import openai
+import pytest
+
+from agent.llm.anthropic_provider import AnthropicProvider, to_anthropic_messages
+from agent.llm.factory import create_provider
+from agent.llm.mock import MockProvider
+from agent.llm.openai_compat import OpenAICompatibleProvider, to_openai_messages
+from agent.llm.types import ChatMessage, ToolCall, ToolSpec
+from common.config import Settings
+
+pytestmark = pytest.mark.anyio
+
+TOOLS = [ToolSpec(name="get_accounts", description="d", input_schema={"type": "object"})]
+HISTORY = [
+    ChatMessage(role="user", content="balance?"),
+    ChatMessage(
+        role="assistant",
+        content="Checking.",
+        tool_calls=[
+            ToolCall(id="t1", name="get_accounts", arguments={"customer_id": "CUS-1"}),
+            ToolCall(id="t2", name="get_accounts", arguments={"customer_id": "CUS-2"}),
+        ],
+    ),
+    ChatMessage(role="tool", content='{"ok": 1}', tool_call_id="t1", tool_name="get_accounts"),
+    ChatMessage(role="tool", content="boom", tool_call_id="t2", is_error=True),
+]
+
+
+def capture(response: dict[str, Any]) -> tuple[list[dict[str, Any]], httpx2.AsyncClient]:
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(json.loads(request.content))
+        return httpx2.Response(200, json=response)
+
+    return seen, httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+
+
+def test_anthropic_merges_consecutive_tool_results() -> None:
+    out = to_anthropic_messages(HISTORY)
+    assert [m["role"] for m in out] == ["user", "assistant", "user"]
+    assert [b["type"] for b in out[1]["content"]] == ["text", "tool_use", "tool_use"]
+    results = out[2]["content"]
+    assert [r["tool_use_id"] for r in results] == ["t1", "t2"]
+    assert results[1]["is_error"] is True
+
+
+async def test_anthropic_provider_round_trip() -> None:
+    seen, http = capture(
+        {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-test",
+            "content": [
+                {"type": "text", "text": "Let me look."},
+                {
+                    "type": "tool_use",
+                    "id": "tu_1",
+                    "name": "get_accounts",
+                    "input": {"customer_id": "CUS-9"},
+                },
+            ],
+            "stop_reason": "tool_use",
+            "stop_sequence": None,
+            "usage": {"input_tokens": 11, "output_tokens": 7},
+        }
+    )
+    client = anthropic.AsyncAnthropic(api_key="test", http_client=http)
+    provider = AnthropicProvider(client, "claude-test", max_tokens=256)
+    response = await provider.complete("SYS", HISTORY, TOOLS)
+    assert seen[0]["system"] == "SYS"
+    assert seen[0]["tools"][0]["name"] == "get_accounts"
+    assert response.content == "Let me look."
+    assert response.tool_calls == [
+        ToolCall(id="tu_1", name="get_accounts", arguments={"customer_id": "CUS-9"})
+    ]
+    assert (response.usage.input_tokens, response.usage.output_tokens) == (11, 7)
+
+
+def test_openai_message_conversion() -> None:
+    out = to_openai_messages("SYS", HISTORY)
+    assert out[0] == {"role": "system", "content": "SYS"}
+    assert json.loads(out[2]["tool_calls"][0]["function"]["arguments"]) == {"customer_id": "CUS-1"}
+    assert [m["role"] for m in out[3:]] == ["tool", "tool"]
+
+
+async def test_openai_compatible_provider_round_trip() -> None:
+    seen, http = capture(
+        {
+            "id": "c1",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {
+                                    "name": "get_accounts",
+                                    "arguments": '{"customer_id": "CUS-3"}',
+                                },
+                            },
+                            {
+                                "id": "call_2",
+                                "type": "function",
+                                "function": {"name": "get_accounts", "arguments": "not json"},
+                            },
+                        ],
+                    },
+                }
+            ],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7},
+        }
+    )
+    client = openai.AsyncOpenAI(api_key="test", base_url="http://llm.test/v1", http_client=http)
+    provider = OpenAICompatibleProvider(client, "m", name="ollama", max_tokens=64, temperature=0)
+    response = await provider.complete("SYS", HISTORY, TOOLS)
+    assert seen[0]["tools"][0]["function"]["name"] == "get_accounts"
+    assert response.tool_calls[0].arguments == {"customer_id": "CUS-3"}
+    assert response.tool_calls[1].arguments == {"_unparseable_arguments": "not json"}
+    assert response.usage.input_tokens == 5
+
+
+@pytest.mark.parametrize(
+    ("env", "expected_name"),
+    [
+        ({"LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "k"}, "anthropic"),
+        ({"LLM_PROVIDER": "openai", "OPENAI_API_KEY": "k"}, "openai"),
+        ({"LLM_PROVIDER": "gemini", "GOOGLE_API_KEY": "k"}, "gemini"),
+        ({"LLM_PROVIDER": "ollama"}, "ollama"),
+    ],
+)
+def test_factory_builds_each_provider(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], expected_name: str
+) -> None:
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    provider = create_provider(Settings(_env_file=None))
+    assert provider.name == expected_name
+    assert provider.model
+
+
+def test_factory_mock_is_default() -> None:
+    assert isinstance(create_provider(Settings(_env_file=None)), MockProvider)

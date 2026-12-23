@@ -1,0 +1,15 @@
+# Demo staff users for the FinGuard API: usernames and roles only, never secrets.
+# Passwords come from DEMO_USER_PASSWORD, or `python -m bank_data.seed` generates one per
+# user and writes them to var/demo_credentials.json (git-ignored).
+#
+# Every seeded customer also gets a login: the customer id in lower case (e.g. cus-1001).
+staff:
+  - username: sam.support
+    display_name: Sam Rivera (Support)
+    role: support_agent
+  - username: fern.fraud
+    display_name: Fern Okafor (Fraud)
+    role: fraud_analyst
+  - username: sky.supervisor
+    display_name: Sky Lindqvist (Supervisor)
+    role: supervisor

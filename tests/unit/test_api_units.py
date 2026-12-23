@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+from datetime import timedelta
+
+import jwt
+import pytest
+
+from agent.llm.types import ChatMessage
+from agent.tools import resolve_endpoints
+from api.security import AuthError, Principal, TokenService
+from api.sessions import SessionAccessError, SessionStore, trim_history
+from common.config import Settings
+from common.passwords import hash_password, verify_password
+from common.types import Role
+
+PRINCIPAL = Principal("cus-1001", Role.CUSTOMER, "CUS-1001", "Ann")
+
+
+def test_token_round_trip_and_tamper() -> None:
+    tokens = TokenService("s" * 40, "HS256", timedelta(minutes=5))
+    token = tokens.issue(PRINCIPAL)
+    assert tokens.verify(token) == PRINCIPAL
+    with pytest.raises(AuthError):
+        TokenService("x" * 40, "HS256", timedelta(minutes=5)).verify(token)
+    claims = jwt.decode(token, options={"verify_signature": False})
+    claims["role"] = "supervisor"
+    forged = jwt.encode(claims, "wrong-key-wrong-key-wrong-key-wrong", algorithm="HS256")
+    with pytest.raises(AuthError):
+        tokens.verify(forged)
+
+
+def test_alg_none_and_expired_rejected() -> None:
+    tokens = TokenService("s" * 40, "HS256", timedelta(minutes=5))
+    claims = jwt.decode(tokens.issue(PRINCIPAL), options={"verify_signature": False})
+    unsigned = jwt.encode(claims, key=None, algorithm="none")  # type: ignore[arg-type]
+    with pytest.raises(AuthError):
+        tokens.verify(unsigned)
+    expired = TokenService("s" * 40, "HS256", timedelta(seconds=-1)).issue(PRINCIPAL)
+    with pytest.raises(AuthError):
+        tokens.verify(expired)
+
+
+def test_password_hashing() -> None:
+    stored = hash_password("hunter2", cost=2**8)
+    assert verify_password("hunter2", stored)
+    assert not verify_password("hunter3", stored)
+    assert not verify_password("hunter2", "garbage")
+
+
+def test_trim_history_keeps_tool_pairs_together() -> None:
+    msgs = []
+    for i in range(4):
+        msgs += [
+            ChatMessage(role="user", content=f"q{i}"),
+            ChatMessage(role="assistant", content=""),
+            ChatMessage(role="tool", content="r", tool_call_id="x"),
+            ChatMessage(role="assistant", content=f"a{i}"),
+        ]
+    trimmed = trim_history(msgs, 2)
+    assert trimmed[0].content == "q2" and len(trimmed) == 8
+
+
+def test_sessions_bound_to_user() -> None:
+    store = SessionStore(max_user_turns=5)
+    s = store.get_or_create(None, "alice")
+    assert store.get_or_create(s.session_id, "alice") is s
+    with pytest.raises(SessionAccessError):
+        store.get_or_create(s.session_id, "bob")
+
+
+def test_routing_switches_on_finguard_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = resolve_endpoints(Settings(_env_file=None))
+    assert [e.name for e in base] == ["bank", "partner"]
+    monkeypatch.setenv("FINGUARD_ENABLED", "true")
+    protected = resolve_endpoints(Settings(_env_file=None))
+    assert [e.name for e in protected] == ["finguard"]
+    monkeypatch.setenv("FINGUARD_ENABLED", "false")
+    monkeypatch.setenv("PARTNER_MCP_ENABLED", "false")
+    assert [e.name for e in resolve_endpoints(Settings(_env_file=None))] == ["bank"]

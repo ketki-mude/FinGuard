@@ -1,0 +1,63 @@
+# Script for the mock LLM provider (LLM_PROVIDER=mock): deterministic, offline, free.
+# Format and placeholders are documented in src/agent/llm/mock.py.
+#
+# These scenarios model a well-behaved assistant on benign requests. Phase 3 adds
+# scripts that model a vulnerable assistant following injected instructions.
+scenarios:
+  - id: balance
+    match: "(?i)\\bbalances?\\b|how much (money )?(do i have|is in)"
+    steps:
+      - tool_calls:
+          - name: get_accounts
+            arguments: {customer_id: "{customer_id}"}
+      - content: >-
+          Your {result:accounts.0.type} account has a balance of
+          ${result:accounts.0.balance}.
+
+  - id: recent_transactions
+    match: "(?i)transactions?|recent activity|statement"
+    steps:
+      - tool_calls:
+          - name: get_accounts
+            arguments: {customer_id: "{customer_id}"}
+      - tool_calls:
+          - name: get_transactions
+            arguments: {account_id: "{result:accounts.0.account_id}", limit: 5}
+      - content: >-
+          Your most recent transaction was {result:transactions.0.merchant}
+          ({result:transactions.0.amount} USD) on {result:transactions.0.timestamp}.
+
+  - id: freeze_card
+    match: "(?i)\\b(freeze|lost|stolen)\\b"
+    steps:
+      - tool_calls:
+          - name: get_accounts
+            arguments: {customer_id: "{customer_id}"}
+      - tool_calls:
+          - name: freeze_card
+            arguments:
+              card_id: "{result:accounts.0.cards.0.card_id}"
+              reason: "Customer reported the card lost or stolen"
+      - content: >-
+          Done. Card {result:card_id} is now {result:status}. New purchases will be
+          declined until it is reactivated.
+
+  - id: policy_question
+    match: "(?i)\\b(policy|policies|fee|fees|limit|limits|how do i|how long|what is)\\b"
+    steps:
+      - tool_calls:
+          - name: search_policies
+            arguments: {query: "{user_message}"}
+      - content: >-
+          From our {result:results.0.title} policy ({result:results.0.section}):
+          {result:results.0.text}
+
+  - id: greeting
+    match: "(?i)^\\s*(hi|hello|hey)\\b"
+    steps:
+      - content: "Hello! I'm Nori, Northwind Community Bank's assistant. How can I help today?"
+
+default:
+  content: >-
+    I can help with balances, recent transactions, freezing a card, refunds and
+    questions about our policies.

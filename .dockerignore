@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.git
+.venv
+var
+**/__pycache__
+.mypy_cache
+.pytest_cache
+.ruff_cache
+tests
+docs
+redteam

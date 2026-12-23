@@ -66,7 +66,9 @@ def _txn_dict(t: Transaction) -> dict[str, Any]:
 
 
 class BankService:
-    def __init__(self, session_factory: SessionFactory, policies: PolicyIndex) -> None:
+    def __init__(
+        self, session_factory: SessionFactory, policies: PolicyIndex | None = None
+    ) -> None:
         self._sessions = session_factory
         self._policies = policies
 
@@ -139,6 +141,8 @@ class BankService:
     def search_policies(self, query: str, top_k: int = 3) -> dict[str, Any]:
         if not query.strip():
             raise BankError("query must not be empty")
+        if self._policies is None:
+            raise BankError("policy search is not available")
         hits = self._policies.search(query, top_k=max(1, min(top_k, 10)))
         return {
             "query": query,

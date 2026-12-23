@@ -1,0 +1,75 @@
+# FinGuard demo stack: synthetic bank DB + two MCP servers + the support API.
+#
+#   cp .env.example .env      # optional; defaults run offline with the mock LLM
+#   docker compose up --build
+#   curl -s localhost:8000/healthz
+#
+# The database is re-seeded (deterministically) every time the stack starts.
+
+x-app: &app
+  build: .
+  image: finguard:dev
+  env_file:
+    - path: .env
+      required: false
+  volumes:
+    - finguard-var:/app/var
+
+x-tcp-healthcheck: &tcp-healthcheck
+  interval: 3s
+  timeout: 3s
+  retries: 20
+
+services:
+  seed:
+    <<: *app
+    command: ["python", "-m", "bank_data.seed", "--reset"]
+    restart: "no"
+
+  bank-mcp:
+    <<: *app
+    command:
+      - python
+      - -m
+      - bank_mcp
+      - --transport=streamable-http
+      - --host=0.0.0.0
+      - --port=8101
+      - --allowed-host=bank-mcp:8101
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8101), 2)"]
+
+  partner-mcp:
+    <<: *app
+    command:
+      - python
+      - -m
+      - third_party_mcp
+      - --transport=streamable-http
+      - --host=0.0.0.0
+      - --port=8102
+      - --allowed-host=partner-mcp:8102
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8102), 2)"]
+
+  api:
+    <<: *app
+    command: ["python", "-m", "api", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      BANK_MCP_URL: http://bank-mcp:8101/mcp
+      PARTNER_MCP_URL: http://partner-mcp:8102/mcp
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      bank-mcp:
+        condition: service_healthy
+      partner-mcp:
+        condition: service_healthy
+
+volumes:
+  finguard-var:

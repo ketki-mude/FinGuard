@@ -72,13 +72,33 @@ class Settings(BaseSettings):
     openai_base_url: str | None = None  # any OpenAI-compatible endpoint
     ollama_base_url: str = "http://localhost:11434"
 
+    llm_max_tokens: int = Field(default=1024, gt=0)
+    # Script replayed by the mock provider (deterministic tests and offline demos).
+    mock_llm_script_path: Path = Path("config/mock_llm/default.yaml")
+
     # Optional model for LLM-based guardrail checks (Phase 4); defaults to llm_model.
     guard_llm_model: str | None = None
+
+    # --- agent / MCP routing -------------------------------------------------------
+    bank_mcp_url: str = "http://127.0.0.1:8101/mcp"
+    partner_mcp_url: str = "http://127.0.0.1:8102/mcp"
+    partner_mcp_enabled: bool = True
+    # Where the FinGuard MCP proxy will listen (Phase 4). Used only when FINGUARD_ENABLED=true.
+    finguard_proxy_url: str = "http://127.0.0.1:8100/mcp"
+    agent_max_steps: int = Field(default=8, ge=1, le=50)
+    session_max_turns: int = Field(default=10, ge=1)
+    trace_dir: Path = Path("var/traces")
 
     # --- API / auth ---------------------------------------------------------------
     jwt_secret: SecretStr | None = None
     jwt_algorithm: str = "HS256"
     jwt_ttl_minutes: int = Field(default=60, gt=0)
+    # Demo logins: staff users come from this file; one login per seeded customer.
+    demo_users_path: Path = Path("config/demo_users.yaml")
+    # Shared password for every demo user. If unset, the seed command generates a random
+    # password per user and writes them to demo_credentials_path (git-ignored).
+    demo_user_password: SecretStr | None = None
+    demo_credentials_path: Path = Path("var/demo_credentials.json")
 
     # --- synthetic bank data ------------------------------------------------------
     database_url: str = "sqlite:///./var/bank.db"

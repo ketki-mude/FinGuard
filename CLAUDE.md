@@ -36,8 +36,8 @@ overhead.
 ## Tech stack
 - Python 3.12, `uv` for dependency management
 - FastAPI (public API), Pydantic v2 (validation)
-- LangGraph (agent), official MCP Python SDK (`mcp`, FastMCP) for the bank tool server
-  and for the FinGuard MCP proxy
+- LangGraph (agent), official MCP Python SDK (`mcp`, version pinned in pyproject.toml)
+  for the bank tool server and for the FinGuard MCP proxy
 - LLM provider abstraction supporting: Anthropic (Claude), Google Gemini,
   OpenAI-compatible, Ollama (local), and `mock` (scripted, for tests)
 - SQLite via SQLAlchemy for the fake bank database; Faker for data generation

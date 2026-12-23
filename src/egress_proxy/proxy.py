@@ -42,6 +42,10 @@ class RefusedError(Exception):
         self.status = status
 
 
+class TunnelError(Exception):
+    """Failed after the tunnel was opened: nothing can be said in plain text, only closed."""
+
+
 def parse_destinations(text: str) -> frozenset[Destination]:
     """'api.openai.com:443, other.example:443' -> {(host, port), ...}. No wildcards."""
     found = set()
@@ -103,6 +107,8 @@ class EgressProxy:
         except RefusedError as exc:
             log.warning("egress_refused", extra={"destination": _host(target), "reason": str(exc)})
             await _reply(writer, exc.status)
+        except TunnelError:
+            pass
         except (TimeoutError, OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
             await _reply(writer, "502 Bad Gateway")
         finally:
@@ -128,7 +134,7 @@ class EgressProxy:
         destination = (host.lower(), int(port) if port.isdigit() else 0)
         if destination not in self.allowed:
             raise RefusedError("destination not on the allowlist")
-        address = await self._resolve(*destination)
+        addresses = await self._resolve(*destination)
         writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         await writer.drain()
         header = await reader.readexactly(5)
@@ -139,8 +145,8 @@ class EgressProxy:
                 "egress_refused",
                 extra={"destination": destination[0], "reason": "TLS server name does not match"},
             )
-            raise ConnectionAbortedError
-        up_reader, up_writer = await asyncio.open_connection(address, destination[1])
+            raise TunnelError
+        up_reader, up_writer = await _connect_any(addresses, destination[1])
         up_writer.write(hello)
         return up_reader, up_writer
 
@@ -160,13 +166,13 @@ class EgressProxy:
         up_writer.write(b"\r\n".join([*lines, *kept, b"Connection: close", b"", b""]))
         return up_reader, up_writer
 
-    async def _resolve(self, host: str, port: int) -> str:
+    async def _resolve(self, host: str, port: int) -> list[str]:
         loop = asyncio.get_running_loop()
         found = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         addresses = [str(entry[4][0]) for entry in found]
         if not self.allow_private and not all(ipaddress.ip_address(a).is_global for a in addresses):
             raise RefusedError("destination resolves to a private address")
-        return addresses[0]
+        return addresses
 
     async def _relay(self, reader: Reader, writer: Writer, up_r: Reader, up_w: Writer) -> None:
         async def pump(source: Reader, sink: Writer) -> None:
@@ -184,6 +190,14 @@ class EgressProxy:
             pass  # either side went away
         finally:
             up_w.close()
+
+
+async def _connect_any(addresses: list[str], port: int) -> tuple[Reader, Writer]:
+    """The first address that answers: a host may publish IPv6 where there is no IPv6 route."""
+    for address in addresses:
+        with contextlib.suppress(OSError):
+            return await asyncio.open_connection(address, port)
+    raise TunnelError
 
 
 def _host(target: str) -> str:

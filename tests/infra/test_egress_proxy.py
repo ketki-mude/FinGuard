@@ -88,6 +88,17 @@ async def test_allowed_tunnel_relays_both_ways() -> None:
         assert b"200" in head and rest == b"pong" and seen == [hello]
 
 
+async def test_falls_back_to_the_next_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def resolve(self: EgressProxy, host: str, port: int) -> list[str]:
+        return ["::1", "127.0.0.1"]  # nothing listens on ::1
+
+    monkeypatch.setattr(EgressProxy, "_resolve", resolve)
+    async with serving(EgressProxy(ANY)) as (port, up, _):
+        connect = f"CONNECT localhost:{up} HTTP/1.1\r\n\r\n".encode()
+        _, rest = await exchange(port, connect, client_hello("localhost"))
+        assert rest == b"pong"
+
+
 async def test_other_hosts_ports_and_methods_are_refused() -> None:
     async with serving(EgressProxy(ANY, allow_private=True)) as (port, up, seen):
         for request in (

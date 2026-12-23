@@ -139,6 +139,39 @@ async def test_openai_compatible_provider_round_trip() -> None:
     assert response.usage.input_tokens == 5
 
 
+@pytest.mark.parametrize(("provider", "num_ctx"), [("ollama", 16384), ("openai", None)])
+async def test_ollama_gets_num_ctx_and_every_compat_provider_gets_temperature(
+    monkeypatch: pytest.MonkeyPatch, provider: str, num_ctx: int | None
+) -> None:
+    seen, http = capture(
+        {
+            "id": "c1",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": "ok"},
+                }
+            ],
+        }
+    )
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    if provider == "openai":
+        monkeypatch.setenv("LLM_MODEL", "gpt-4.1")  # a Chat Completions model
+    settings = Settings(_env_file=None)
+    assert (settings.llm_temperature, settings.ollama_num_ctx) == (0.1, 16384)
+    built = create_provider(settings)
+    assert isinstance(built, OpenAICompatibleProvider)
+    built._client = openai.AsyncOpenAI(api_key="t", base_url="http://llm.test/v1", http_client=http)
+    await built.complete("SYS", HISTORY, TOOLS)
+    assert seen[0]["temperature"] == 0.1
+    assert seen[0].get("options", {}).get("num_ctx") == num_ctx
+
+
 @pytest.mark.parametrize(
     ("env", "expected_name"),
     [
@@ -192,3 +225,122 @@ async def test_anthropic_thinking_blocks_are_replayed_unchanged() -> None:
     result = ChatMessage(role="tool", content="{}", tool_call_id="tu_1", tool_name="get_accounts")
     await provider.complete("SYS", [user, assistant, result], TOOLS)
     assert seen[1]["messages"][1] == {"role": "assistant", "content": [thinking, tool_use]}
+
+
+RESPONSE_WITH_CALL = {
+    "id": "resp_1",
+    "object": "response",
+    "created_at": 0,
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "output": [
+        {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "opaque"},
+        {
+            "type": "function_call",
+            "id": "fc_1",
+            "call_id": "call_9",
+            "name": "get_accounts",
+            "arguments": '{"customer_id": "CUS-3"}',
+            "status": "completed",
+        },
+    ],
+    "usage": {
+        "input_tokens": 40,
+        "input_tokens_details": {"cached_tokens": 0},
+        "output_tokens": 12,
+        "output_tokens_details": {"reasoning_tokens": 5},
+        "total_tokens": 52,
+    },
+    "parallel_tool_calls": True,
+    "tool_choice": "auto",
+    "tools": [],
+}
+
+
+async def test_responses_provider_sends_effort_not_temperature_and_replays_reasoning() -> None:
+    from agent.llm.openai_responses import OpenAIResponsesProvider
+
+    seen, http = capture(RESPONSE_WITH_CALL)
+    client = openai.AsyncOpenAI(api_key="t", base_url="http://llm.test/v1", http_client=http)
+    provider = OpenAIResponsesProvider(
+        client, "gpt-6.2-sol", max_tokens=4096, temperature=None, reasoning_effort="low"
+    )
+    first = await provider.complete("SYS", [ChatMessage(role="user", content="hi")], TOOLS)
+    body = seen[0]
+    assert body["reasoning"] == {"effort": "low"} and "temperature" not in body
+    assert body["max_output_tokens"] == 4096 and body["store"] is False
+    assert body["include"] == ["reasoning.encrypted_content"]
+    assert body["tools"][0]["name"] == "get_accounts" and body["tools"][0]["strict"] is False
+    assert first.tool_calls == [
+        ToolCall(id="call_9", name="get_accounts", arguments={"customer_id": "CUS-3"})
+    ]
+    assert first.stop_reason == "tool_calls"
+    assert (first.usage.input_tokens, first.usage.output_tokens) == (40, 12)
+
+    history = [
+        ChatMessage(role="user", content="hi"),
+        ChatMessage(
+            role="assistant", tool_calls=first.tool_calls, provider_content=first.provider_content
+        ),
+        ChatMessage(role="tool", tool_call_id="call_9", tool_name="get_accounts", content="{}"),
+    ]
+    await provider.complete("SYS", history, TOOLS)
+    items = seen[1]["input"]
+    assert [i.get("type", "message") for i in items] == [
+        "message",
+        "reasoning",
+        "function_call",
+        "function_call_output",
+    ]
+    assert items[1]["encrypted_content"] == "opaque"  # replayed unchanged
+    assert items[3] == {"type": "function_call_output", "call_id": "call_9", "output": "{}"}
+
+
+async def test_chat_completions_reasoning_effort_drops_temperature_and_max_tokens() -> None:
+    seen, http = capture(
+        {
+            "id": "c1",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": "ok"},
+                }
+            ],
+        }
+    )
+    client = openai.AsyncOpenAI(api_key="t", base_url="http://llm.test/v1", http_client=http)
+    provider = OpenAICompatibleProvider(
+        client, "o9", name="openai", max_tokens=500, temperature=0.1, reasoning_effort="low"
+    )
+    await provider.complete("SYS", HISTORY, [])
+    assert seen[0]["reasoning_effort"] == "low" and seen[0]["max_completion_tokens"] == 500
+    assert "temperature" not in seen[0] and "max_tokens" not in seen[0]
+
+
+@pytest.mark.parametrize(
+    ("env", "api"),
+    [
+        ({"LLM_MODEL": "gpt-6.2-sol"}, "responses"),
+        ({"LLM_MODEL": "gpt-4.1"}, "chat_completions"),
+        ({"LLM_MODEL": "gpt-4.1", "LLM_REASONING_EFFORT": "low"}, "responses"),
+        (
+            {"LLM_MODEL": "gpt-6.2-sol", "OPENAI_BASE_URL": "http://vllm.local/v1"},
+            "chat_completions",
+        ),
+        ({"LLM_MODEL": "gpt-6.2-sol", "OPENAI_API": "chat_completions"}, "chat_completions"),
+    ],
+)
+def test_openai_api_selection(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], api: str
+) -> None:
+    from agent.llm.factory import resolve_openai_api
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert resolve_openai_api(Settings(_env_file=None)) == api

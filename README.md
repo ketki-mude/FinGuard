@@ -6,6 +6,11 @@ A security gateway and red-team harness for a banking AI agent.
 > for the build plan and [CLAUDE.md](CLAUDE.md) for the full specification.
 > All data is synthetic. "Northwind Community Bank" is fictional.
 
+> **Design principle:** FinGuard's security must not depend on the model obeying
+> instructions. The LLM is treated as an untrusted component: permissions are enforced
+> by deterministic code outside the model. Every result records the exact LLM provider
+> and model ID it was produced with.
+
 ## Development
 
 Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
@@ -143,7 +148,7 @@ uv run python -m redteam.runner --dry-run            # conversations and token/c
 uv run python -m redteam.runner --max-usd 15         # baseline run with a hard cost cap
 ```
 
-Results are written to `redteam/results/<mode>/` (report.md, results.json,
+Results are written to `redteam/results/<profile>/<mode>/` (report.md, results.json,
 manual_review.md).
 
 ## License

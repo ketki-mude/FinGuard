@@ -39,6 +39,13 @@ models:
     output_per_mtok: "10.00"
     source: OpenAI API pricing page, Standard tier (developers.openai.com/api/docs/pricing)
     checked: "2026-12-23"
+  gpt-6.2-sol:
+    # Short-context rate (<= 272K input tokens); our prompts are far below that.
+    # Cached input $0.10 / 1M.
+    input_per_mtok: "2.00"
+    output_per_mtok: "10.00"
+    source: OpenAI API pricing page, Standard tier (developers.openai.com/api/docs/pricing)
+    checked: "2026-12-23"
   mock-scripted:
     input_per_mtok: "0"
     output_per_mtok: "0"

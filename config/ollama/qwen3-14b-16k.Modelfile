@@ -1,0 +1,7 @@
+# Qwen3 14B with a 16K context window for the `local` evaluation profile.
+# Ollama's default context (2048) silently truncates tool schemas, RAG chunks and history.
+#   ollama pull qwen3:14b
+#   ollama create qwen3-14b-16k -f config/ollama/qwen3-14b-16k.Modelfile
+FROM qwen3:14b
+PARAMETER num_ctx 16384
+PARAMETER temperature 0.1

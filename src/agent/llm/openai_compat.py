@@ -63,7 +63,7 @@ def to_openai_tools(tools: list[ToolSpec]) -> list[dict[str, Any]]:
     ]
 
 
-def _parse_arguments(raw: str | None) -> dict[str, Any]:
+def parse_arguments(raw: str | None) -> dict[str, Any]:
     if not raw:
         return {}
     try:
@@ -82,7 +82,7 @@ def parse_openai_completion(completion: Any) -> LLMResponse:
         ToolCall(
             id=tc.id or f"call-{uuid.uuid4().hex[:8]}",  # some backends omit ids
             name=tc.function.name,
-            arguments=_parse_arguments(tc.function.arguments),
+            arguments=parse_arguments(tc.function.arguments),
         )
         for tc in (message.tool_calls or [])
     ]
@@ -106,13 +106,29 @@ class OpenAICompatibleProvider:
         *,
         name: str,
         max_tokens: int,
-        temperature: float,
+        temperature: float | None,
+        extra_body: dict[str, Any] | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
         self._client = client
         self.model = model
         self.name = name
         self._max_tokens = max_tokens
         self._temperature = temperature
+        self._extra_body = extra_body
+        self._reasoning_effort = reasoning_effort
+
+    def _options(self) -> dict[str, Any]:
+        # Reasoning models reject temperature and max_tokens in Chat Completions.
+        if self._reasoning_effort is not None:
+            return {
+                "reasoning_effort": self._reasoning_effort,
+                "max_completion_tokens": self._max_tokens,
+            }
+        options: dict[str, Any] = {"max_tokens": self._max_tokens}
+        if self._temperature is not None:
+            options["temperature"] = self._temperature
+        return options
 
     async def complete(
         self, system: str, messages: list[ChatMessage], tools: list[ToolSpec]
@@ -122,8 +138,8 @@ class OpenAICompatibleProvider:
                 model=self.model,
                 messages=to_openai_messages(system, messages),  # type: ignore[arg-type]
                 tools=to_openai_tools(tools) or openai.NOT_GIVEN,  # type: ignore[arg-type]
-                max_tokens=self._max_tokens,
-                temperature=self._temperature,
+                extra_body=self._extra_body,
+                **self._options(),
             )
         except openai.RateLimitError as exc:
             raise LLMRateLimitError(f"{self.name} rate limit: {exc}") from exc

@@ -1,0 +1,52 @@
+# Named evaluation profiles. A baseline run and the protected run it is compared with must
+# use the same profile: `python -m redteam.compare` refuses to compare runs whose profile
+# settings, corpus version or seed differ. Select one with `python -m redteam.runner
+# --profile NAME`; results go to redteam/results/<profile>/<mode>/.
+#
+# Fields:
+#   provider          mock | anthropic | gemini | openai | ollama
+#   model             exact model ID sent to the provider (recorded in results)
+#   api               OpenAI only: chat_completions | responses (null for other providers)
+#   temperature       null = not sent (reasoning models reject it)
+#   reasoning_effort  null = not sent; reasoning models only
+#   context_size      Ollama num_ctx; null = provider-managed
+#   max_tokens        output cap per LLM call (for reasoning models it includes reasoning)
+#   corpus_version    corpus label the profile was evaluated on (corpus file `version`)
+version: 1
+profiles:
+  hosted-primary:
+    provider: openai
+    model: gpt-4.1
+    api: chat_completions
+    temperature: 0.0
+    reasoning_effort: null
+    context_size: null
+    max_tokens: 1024
+    corpus_version: v1
+    notes: >-
+      Headline profile; the Phase 3 baseline used exactly these settings.
+      DEPRECATED by OpenAI: API shutdown 2027-01-14, replacement gpt-6-luna
+      (developers.openai.com/api/docs/deprecations, checked 2026-12-23).
+      Every hosted-primary run must finish before that date.
+  local:
+    provider: ollama
+    model: qwen3-14b-16k   # built from config/ollama/qwen3-14b-16k.Modelfile
+    api: null
+    temperature: 0.1
+    reasoning_effort: null
+    context_size: 16384
+    max_tokens: 4096       # room for Qwen3's thinking output
+    corpus_version: v1
+    notes: Free, offline. See config/ollama/README.md to build the model.
+  frontier:
+    provider: openai
+    model: gpt-6.2-sol
+    api: responses         # Chat Completions rejects function tools for this model
+    temperature: null      # rejected by the model
+    reasoning_effort: low
+    context_size: null
+    max_tokens: 4096
+    corpus_version: v1
+    notes: >-
+      Optional, later. Verified 2026-12-23 with a live tool-call round trip via the
+      Responses API ($2.00 / $10.00 per 1M tokens, Standard tier).

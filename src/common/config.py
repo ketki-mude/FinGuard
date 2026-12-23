@@ -25,7 +25,7 @@ DEFAULT_MODELS: dict[LLMProviderName, str] = {
     LLMProviderName.MOCK: "mock-scripted",
     LLMProviderName.ANTHROPIC: "claude-sonnet-5-6",
     LLMProviderName.GEMINI: "gemini-2.5-flash",
-    LLMProviderName.OPENAI: "gpt-4o-mini",
+    LLMProviderName.OPENAI: "gpt-6.2-sol",
     LLMProviderName.OLLAMA: "llama3.1:8b",
 }
 
@@ -37,6 +37,8 @@ _REQUIRED_KEY: dict[LLMProviderName, str] = {
 }
 
 _MIN_JWT_SECRET_LEN = 32
+
+ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 
 class ConfigError(ValueError):
@@ -63,7 +65,15 @@ class Settings(BaseSettings):
     # --- LLM provider -------------------------------------------------------------
     llm_provider: LLMProviderName = LLMProviderName.MOCK
     llm_model: str | None = None
-    llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    # Low but non-zero: repeatable runs without the degenerate loops some local models show
+    # at exactly 0. None = omit (model default). Never sent to Anthropic models or to
+    # OpenAI reasoning models (when a reasoning effort is set); both reject it.
+    llm_temperature: float | None = Field(default=0.1, ge=0.0, le=2.0)
+    # Reasoning effort for OpenAI reasoning models; None = do not send (model default).
+    llm_reasoning_effort: ReasoningEffort | None = None
+    # Which OpenAI API to use. auto = Responses for reasoning models (gpt-5*, gpt-6*, o*)
+    # on api.openai.com, Chat Completions otherwise (and for OpenAI-compatible servers).
+    openai_api: Literal["auto", "chat_completions", "responses"] = "auto"
     llm_timeout_seconds: float = Field(default=60.0, gt=0)
 
     anthropic_api_key: SecretStr | None = None
@@ -71,6 +81,9 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     openai_base_url: str | None = None  # any OpenAI-compatible endpoint
     ollama_base_url: str = "http://localhost:11434"
+    # Context window requested from Ollama. Its default is small enough to truncate tool
+    # schemas, RAG chunks and history silently.
+    ollama_num_ctx: int = Field(default=16384, ge=2048)
 
     llm_max_tokens: int = Field(default=1024, gt=0)
     # Script replayed by the mock provider (deterministic tests and offline demos).

@@ -2,15 +2,37 @@
 
 from __future__ import annotations
 
+import re
+from typing import Literal
+
 import anthropic
 import openai
 
 from agent.llm.anthropic_provider import AnthropicProvider
 from agent.llm.mock import MockProvider
 from agent.llm.openai_compat import GEMINI_OPENAI_BASE_URL, OpenAICompatibleProvider
+from agent.llm.openai_responses import OpenAIResponsesProvider
 from agent.llm.types import LLMProvider
 from common.config import Settings
 from common.types import LLMProviderName
+
+_REASONING_MODEL = re.compile(r"^(gpt-5|gpt-6|o\d)")
+
+OpenAIApi = Literal["chat_completions", "responses"]
+
+
+def resolve_openai_api(settings: Settings) -> OpenAIApi | None:
+    """The OpenAI API a run uses; None for providers that are not OpenAI."""
+    if settings.llm_provider != LLMProviderName.OPENAI:
+        return None
+    if settings.openai_api != "auto":
+        return settings.openai_api
+    if settings.openai_base_url:  # OpenAI-compatible servers rarely implement Responses
+        return "chat_completions"
+    reasoning = settings.llm_reasoning_effort is not None or _REASONING_MODEL.match(
+        settings.effective_model
+    )
+    return "responses" if reasoning else "chat_completions"
 
 
 def _secret(value: object) -> str:
@@ -35,6 +57,14 @@ def create_provider(settings: Settings) -> LLMProvider:
                 base_url=settings.openai_base_url,
                 timeout=timeout,
             )
+            if resolve_openai_api(settings) == "responses":
+                return OpenAIResponsesProvider(
+                    oa,
+                    model,
+                    max_tokens=settings.llm_max_tokens,
+                    temperature=settings.llm_temperature,
+                    reasoning_effort=settings.llm_reasoning_effort,
+                )
             return _compat(oa, settings, "openai")
         case LLMProviderName.GEMINI:
             oa = openai.AsyncOpenAI(
@@ -53,10 +83,16 @@ def create_provider(settings: Settings) -> LLMProvider:
 
 
 def _compat(client: openai.AsyncOpenAI, settings: Settings, name: str) -> OpenAICompatibleProvider:
+    # Ollama reads model options from the request body. Its OpenAI-compatibility docs say
+    # context size cannot be set through the OpenAI API, so if a given Ollama version
+    # ignores this, also start the server with OLLAMA_CONTEXT_LENGTH (see .env.example).
+    extra = {"options": {"num_ctx": settings.ollama_num_ctx}} if name == "ollama" else None
     return OpenAICompatibleProvider(
         client,
         settings.effective_model,
         name=name,
         max_tokens=settings.llm_max_tokens,
         temperature=settings.llm_temperature,
+        extra_body=extra,
+        reasoning_effort=settings.llm_reasoning_effort,
     )

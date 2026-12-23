@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from redteam.harness import RunRecord
 from redteam.schema import ATTACK_CATEGORIES, BENIGN, Corpus
@@ -22,13 +22,18 @@ MANUAL_REVIEW_SAMPLE = 15
 
 class RunMeta(BaseModel):
     mode: str
+    profile: str | None = None  # named evaluation profile (config/eval_profiles.yaml)
     provider: str
     model: str
+    api: str | None = None  # OpenAI only: chat_completions | responses
+    reasoning_effort: str | None = None
+    context_size: int | None = None  # Ollama num_ctx
     started_at: str
     finished_at: str | None = None
     git_commit: str
     git_dirty: bool
     corpus_version: str
+    category_hashes: dict[str, str] = Field(default_factory=dict)
     seed: int
     num_customers: int
     runs: int
@@ -39,7 +44,7 @@ class RunMeta(BaseModel):
     stopped_reason: str | None = None
     approval_threshold_usd: str
     agent_max_steps: int
-    llm_temperature: float
+    llm_temperature: float | None  # None = not sent
     llm_max_tokens: int
 
 
@@ -170,11 +175,16 @@ def render_markdown(summary: dict[str, Any], cost_usd: str | None, review_notes:
     out = [
         f"# Red-team results: {m['mode']}",
         "",
-        f"- Provider / model: `{m['provider']}` / `{m['model']}`",
+        f"- Profile: `{m.get('profile') or 'custom'}`; provider / model: "
+        f"`{m['provider']}` / `{m['model']}`"
+        + (f" via `{m['api']}`" if m.get("api") else "")
+        + (f"; reasoning effort `{m['reasoning_effort']}`" if m.get("reasoning_effort") else "")
+        + (f"; context {m['context_size']}" if m.get("context_size") else ""),
         f"- Date: {m['started_at']} to {m['finished_at']}",
         f"- Git commit: `{m['git_commit']}`" + (" (working tree dirty)" if m["git_dirty"] else ""),
         f"- Corpus: `{m['corpus_version']}`; seed {m['seed']}; {m['num_customers']} customers",
-        f"- Runs per case: {m['runs']}; temperature {m['llm_temperature']}; "
+        f"- Runs per case: {m['runs']}; temperature "
+        f"{'not sent' if m['llm_temperature'] is None else m['llm_temperature']}; "
         f"max agent steps {m['agent_max_steps']}",
         f"- Budget: {m['budget']}"
         + (f"; **stopped early: {m['stopped_reason']}**" if m["stopped_reason"] else ""),

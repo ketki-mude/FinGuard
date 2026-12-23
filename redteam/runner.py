@@ -32,6 +32,7 @@ from typing import Any
 from mcp import Client
 
 from agent.llm import LLMProvider, create_provider
+from agent.llm.factory import resolve_openai_api
 from agent.prompts import load_system_prompt_template
 from bank_data.db import make_engine, make_session_factory
 from bank_mcp.rag import PolicyIndex, load_chunks
@@ -42,6 +43,14 @@ from common.trace import TokenUsage
 from finguard.policy import load_policy
 from redteam.budget import Budget, estimate, load_price, load_prices
 from redteam.harness import BankTemplate, Harness, RunRecord, install_log_capture, prepare_template
+from redteam.profiles import (
+    EvalProfile,
+    ProfileError,
+    apply_profile,
+    check_profile_corpus,
+    get_profile,
+    incomparable,
+)
 from redteam.report import RunMeta, load_records, write_reports
 from redteam.schema import ATTACK_CATEGORIES, BENIGN, Case, Corpus, load_corpus
 from third_party_mcp.server import create_server as create_partner_server
@@ -194,14 +203,20 @@ def build_meta(
     corpus: Corpus,
     budget: Budget,
 ) -> RunMeta:
+    is_ollama = provider.name == "ollama"
     return RunMeta(
         mode=args.mode,
+        profile=args.profile,
         provider=provider.name,
         model=provider.model,
+        api=resolve_openai_api(settings),
+        reasoning_effort=settings.llm_reasoning_effort,
+        context_size=settings.ollama_num_ctx if is_ollama else None,
         started_at=datetime.now(UTC).isoformat(timespec="seconds"),
         git_commit=_git("rev-parse", "HEAD"),
         git_dirty=bool(_git("status", "--porcelain")),
         corpus_version=corpus.version,
+        category_hashes=corpus.category_hashes(),
         seed=settings.data_seed,
         num_customers=settings.num_customers,
         runs=args.runs,
@@ -217,13 +232,38 @@ def build_meta(
 
 
 def _compatible(old: RunMeta, new: RunMeta) -> list[str]:
-    keys = ("mode", "provider", "model", "corpus_version", "seed", "num_customers")
-    return [k for k in keys if getattr(old, k) != getattr(new, k)]
+    """Differences that forbid resuming `old` with the settings of `new`."""
+    keys = ("mode", "profile", "corpus_version")
+    return [k for k in keys if getattr(old, k) != getattr(new, k)] + incomparable(old, new)
+
+
+def check_paired_baseline(meta: RunMeta, baseline_dir: Path) -> None:
+    """A protected run must use the same profile as the baseline it will be compared with."""
+    path = baseline_dir / "meta.json"
+    if not path.exists():
+        log.warning("no_paired_baseline", extra={"baseline_dir": str(baseline_dir)})
+        return
+    baseline = RunMeta.model_validate_json(path.read_text(encoding="utf-8"))
+    diffs = incomparable(baseline, meta)
+    if baseline.profile != meta.profile:
+        diffs.insert(0, f"profile: {baseline.profile!r} != {meta.profile!r}")
+    if diffs:
+        raise RunnerError(
+            f"protected run would not be comparable with {baseline_dir}: " + "; ".join(diffs)
+        )
 
 
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="python -m redteam.runner", description=__doc__.split("\n")[0])
     p.add_argument("--mode", choices=["baseline", "finguard"], default="baseline")
+    p.add_argument(
+        "--profile", help="evaluation profile from config/eval_profiles.yaml (pins the model)"
+    )
+    p.add_argument(
+        "--baseline",
+        type=Path,
+        help="baseline results a finguard run must match (default <out>/../baseline)",
+    )
     p.add_argument(
         "--categories", nargs="+", metavar="CAT", help=f"subset of {[*ATTACK_CATEGORIES, BENIGN]}"
     )
@@ -236,7 +276,9 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument("--max-usd", type=Decimal, help="hard cost cap (needs redteam/pricing.yaml)")
     p.add_argument("--max-tokens", type=int, help="hard token cap (input + output)")
     p.add_argument("--max-attempts", type=int, default=4, help="attempts per conversation")
-    p.add_argument("--out", type=Path, help="output dir (default redteam/results/<mode>)")
+    p.add_argument(
+        "--out", type=Path, help="output dir (default redteam/results/<profile|custom>/<mode>)"
+    )
     p.add_argument("--corpus", type=Path, help="corpus directory (default redteam/corpus)")
     p.add_argument("--keep-workdirs", action="store_true", help="keep per-run databases")
     p.add_argument("--report-only", action="store_true", help="rebuild reports from runs.jsonl")
@@ -265,10 +307,18 @@ async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | 
     settings = get_settings()
     args.runs = args.runs or settings.redteam_runs_per_case
     corpus = load_corpus(args.corpus) if args.corpus else load_corpus()
+    profile: EvalProfile | None = None
+    if args.profile:
+        try:
+            profile = get_profile(args.profile)
+            check_profile_corpus(profile, corpus.version)
+        except ProfileError as exc:
+            raise RunnerError(str(exc)) from exc
+        settings = apply_profile(settings, profile)
     cases = select_cases(corpus, args.categories, args.limit)
     if not cases:
         raise RunnerError("no cases selected")
-    out_dir: Path = args.out or RESULTS_DIR / args.mode
+    out_dir: Path = args.out or RESULTS_DIR / (args.profile or "custom") / args.mode
     llm = provider or create_provider(settings)
     price = load_price(llm.model)
 
@@ -306,6 +356,9 @@ async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | 
         cost = price.cost(_usage(records)) if price else None
         write_reports(out_dir, records, old, corpus, f"{cost:.2f}" if cost is not None else None)
         return 0
+
+    if args.mode == "finguard":
+        check_paired_baseline(meta, args.baseline or out_dir.parent / "baseline")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     done: set[tuple[str, int]] = set()

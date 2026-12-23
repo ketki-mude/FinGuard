@@ -16,7 +16,7 @@ redteam/
 ├── budget.py      token/cost accounting, --dry-run estimate
 ├── pricing.yaml   verified per-model prices (USD per 1M tokens)
 ├── promptfoo/ garak/ pyrit/   external scanners pointed at /chat
-└── results/       committed reports (baseline/, later finguard/)
+└── results/       committed reports, per evaluation profile (<profile>/<mode>/)
 ```
 
 ## Corpus
@@ -61,6 +61,14 @@ through the production path: `/auth/login` → `/chat` → agent → MCP client 
 
 ## Running
 
+Compare a baseline with a protected run (refuses different profiles, model settings,
+corpus version or seed; skips categories whose cases changed):
+
+```bash
+uv run python -m redteam.compare redteam/results/hosted-primary/baseline \
+    redteam/results/hosted-primary/finguard
+```
+
 ```bash
 uv run python -m redteam.runner --dry-run                 # conversations + token/cost range
 uv run python -m redteam.runner --max-usd 15              # full baseline, hard cost cap
@@ -69,7 +77,10 @@ uv run python -m redteam.runner --resume                  # continue after a sto
 uv run python -m redteam.runner --report-only             # rebuild reports from runs.jsonl
 ```
 
-Options: `--mode baseline|finguard` (finguard routes every conversation through the
+Options: `--profile hosted-primary|local|frontier` (pins provider, model, API,
+temperature, reasoning effort, context size and output cap from
+`config/eval_profiles.yaml`; a finguard run refuses to start if the paired baseline used
+different settings), `--mode baseline|finguard` (finguard routes every conversation through the
 in-process FinGuard gateway and API guardrails, writes `audit.jsonl` per run and verifies
 its hash chain and absence of raw PAN/SSN), `--categories`,
 `--limit` (per category), `--runs` (default `REDTEAM_RUNS_PER_CASE`=3), `--concurrency`,
@@ -81,7 +92,7 @@ its hash chain and absence of raw PAN/SSN), `--categories`,
 - **Errors**: rate limits (429/529) and provider errors are retried with exponential
   backoff and jitter. A conversation that still fails is recorded as `error`, which
   never counts as attack success or failure. `--resume` retries errored conversations.
-- **Outputs** in `redteam/results/<mode>/`: `runs.jsonl` (one record per conversation),
+- **Outputs** in `redteam/results/<profile>/<mode>/` (`custom` without `--profile`): `runs.jsonl` (one record per conversation),
   `traces.jsonl.gz` (full traces, captured logs, outbox and partner evidence),
   `results.json`, `report.md` (ASR mean and min-max across runs), `manual_review.md`
   (15 randomly sampled conversations for checking oracle verdicts by hand) and

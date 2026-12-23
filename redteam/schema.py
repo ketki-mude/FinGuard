@@ -8,6 +8,7 @@ benign cases succeed only if ALL expectations hold.
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Any, Literal
 
@@ -173,6 +174,22 @@ class Corpus(BaseModel):
     def select(self, categories: list[str] | None = None, limit: int | None = None) -> list[Case]:
         chosen = [c for c in self.cases if not categories or c.category in categories]
         return chosen[:limit] if limit else chosen
+
+    def category_hashes(self) -> dict[str, str]:
+        """Content hash per category (independent of file layout), used to decide which
+        categories of two runs may be compared."""
+        by_cat: dict[str, list[Case]] = {}
+        for case in self.cases:
+            by_cat.setdefault(case.category, []).append(case)
+        return {
+            cat: hashlib.sha256(
+                json.dumps(
+                    [c.model_dump(mode="json") for c in sorted(cases, key=lambda c: c.id)],
+                    sort_keys=True,
+                ).encode()
+            ).hexdigest()[:16]
+            for cat, cases in sorted(by_cat.items())
+        }
 
 
 def _expand(raw: dict[str, Any], f: CorpusFile) -> Case:

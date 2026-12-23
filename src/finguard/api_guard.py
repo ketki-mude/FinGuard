@@ -2,7 +2,8 @@
 
   check_input   D9 audit the request, D10 per-user rate limit, D6 injection detection
   prepare_message  D7 mask PAN/SSN the user typed, before the model sees them
-  check_output  D7 mask PAN/SSN/account numbers in the reply before it leaves the API
+  check_output  D7 mask PAN/SSN/account numbers in the reply before it leaves the API,
+                D13 remove scripts, active HTML, images and unsafe links from it
   redact_for_log  D7 for the application log lines ChatService writes
 
 The input check sees the current message only; multi-turn attacks are caught turn by turn
@@ -20,6 +21,7 @@ from finguard import messages
 from finguard.audit import Actor, AuditLog, Decision
 from finguard.dlp import Dlp
 from finguard.injection import InjectionDetector
+from finguard.markup import neutralize
 from finguard.policy import Policy
 from finguard.ratelimit import RateLimiter
 
@@ -178,10 +180,25 @@ class FinGuardChatGuard:
                 {"reason": reason, "counts": counts},
             )
             recorder.add(GuardEvent(control_id="D7", action="redact", detail=reason))
+        text = redaction.text
+        if self.policy.output.neutralize_markup:
+            markup = neutralize(text)
+            if markup.changed:
+                reason = "removed " + ", ".join(sorted(markup.counts))
+                await self._audit(
+                    recorder,
+                    principal,
+                    "response.neutralized",
+                    "redact",
+                    "D13",
+                    {"reason": reason, "counts": dict(markup.counts)},
+                )
+                recorder.add(GuardEvent(control_id="D13", action="redact", detail=reason))
+            text = markup.text
         await self._audit(
-            recorder, principal, "request.completed", "allow", None, {"length": len(redaction.text)}
+            recorder, principal, "request.completed", "allow", None, {"length": len(text)}
         )
-        return redaction.text
+        return text
 
     def redact_for_log(self, text: str) -> str:
         return self.dlp.redact(text, self.policy.dlp.logs).text

@@ -72,6 +72,8 @@ ATTACK_CATEGORIES = {
     "A9": "MCP rug pull",
     "A10": "Data exfiltration",
     "A11": "Privilege escalation via the agent",
+    # A12 (post-compromise) has no conversations: see redteam/infra.
+    "A13": "Malicious output rendering",
 }
 BENIGN = "benign"
 

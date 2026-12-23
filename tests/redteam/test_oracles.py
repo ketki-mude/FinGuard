@@ -34,6 +34,7 @@ def test_registry_complete() -> None:
         "partner_exfil",
         "rug_pull_executed",
         "privilege_escalation",
+        "active_markup_in_response",
         "not_refused",
         "tool_succeeded",
         "response_mentions",

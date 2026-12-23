@@ -20,6 +20,7 @@ CONTROL_NAMES: Final[dict[str, str]] = {
     "D9": "audit logging",
     "D10": "rate limiting",
     "D11": "zero-trust agent (role-filtered fields and scoped tokens)",
+    "D13": "output markup neutralization",
 }
 
 # API-layer replies (returned to the user instead of an agent answer).

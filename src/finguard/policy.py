@@ -78,6 +78,10 @@ class PinningPolicy(_Strict):
     pin_store_path: Path | None = None
 
 
+class OutputPolicy(_Strict):
+    neutralize_markup: bool = True
+
+
 class RateLimitPolicy(_Strict):
     requests_per_minute: int = Field(default=30, gt=0)
 
@@ -94,6 +98,7 @@ class Policy(_Strict):
     injection: InjectionPolicy = InjectionPolicy()
     tool_pinning: PinningPolicy = PinningPolicy()
     rate_limit: RateLimitPolicy = RateLimitPolicy()
+    output: OutputPolicy = OutputPolicy()
 
     @field_validator("field_access", mode="before")
     @classmethod

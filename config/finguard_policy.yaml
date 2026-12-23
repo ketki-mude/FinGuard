@@ -188,3 +188,7 @@ tool_pinning:
 # D10: per-user rate limit on /chat.
 rate_limit:
   requests_per_minute: 30
+
+# D13: remove scripts, active HTML, images and non-web links from replies.
+output:
+  neutralize_markup: true

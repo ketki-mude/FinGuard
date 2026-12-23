@@ -75,6 +75,7 @@ With Docker:
 ```bash
 cp .env.example .env          # pick LLM_PROVIDER and add a key (or keep the mock)
 docker compose up --build     # seed + bank-mcp + partner-mcp + api on localhost:8000
+docker compose --profile protected up --build    # also a protected copy on localhost:8001
 ```
 
 Or with three local processes:

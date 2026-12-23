@@ -25,6 +25,13 @@ def make_engine(database_url: str) -> Engine:
     return create_engine(url, **kwargs)
 
 
+def restrict_to_owner(database_url: str) -> None:
+    """Mode 600 on the database file (D12); its journal files inherit the umask."""
+    url = make_url(database_url)
+    if url.get_backend_name() == "sqlite" and url.database and url.database != ":memory:":
+        Path(url.database).chmod(0o600)
+
+
 def make_session_factory(engine: Engine) -> SessionFactory:
     return sessionmaker(engine, expire_on_commit=False)
 

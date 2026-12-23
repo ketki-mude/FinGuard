@@ -13,6 +13,11 @@ To resume in a new session: "Continue from docs/PROGRESS.md". The spec is `CLAUD
   per-role result fields, single-use Ed25519 tokens on every bank call, verified by
   `bank_mcp`. Results metadata records the FinGuard version and the policy file hash.
   D7 now also masks a card number or SSN the user types before the model sees it.
+- **Feature 3, D12 and A12** (FinGuard `0.10.0`): `docker-compose.hardened.yml`, an egress
+  allowlist proxy, and the API split from the bank zone (logins, ownership checks, approvals
+  and audit events are FinGuard service calls). A12 (`python -m redteam.infra.run`, results in
+  `redteam/results/infra/`): baseline 4/6, FinGuard on default infrastructure 5/6, hardened
+  0/6.
 
 ## Decisions
 - Build-only until all features are done: mock provider, no paid API calls.
@@ -29,10 +34,17 @@ To resume in a new session: "Continue from docs/PROGRESS.md". The spec is `CLAUD
   use for it and should not learn who the user is.
 - Full PAN, SSN and account number are masked for every role. Fraud analysts do not see
   contact details, date of birth or address; support agents do not see card expiry.
+- In protected mode FinGuard signs the user tokens at login (Ed25519) and the API only
+  verifies them. Otherwise a compromised API could make itself a supervisor. JWT_SECRET is
+  used by the baseline only. In-process mode (tests, red-team harness) is unchanged.
+- `docker-compose.yml --profile protected` runs a second agent behind FinGuard with its own
+  database, next to the baseline. A12 is measured there too, to show what D12 adds to D1-D11.
+- A12 reports the baseline as it is: the image already runs as non-root, and the baseline
+  API's signing secret is only in its memory, so the baseline is 4/6 and not 6/6.
+- The hardened API publishes no port. The UI (Feature 5) will be the only way in.
 
 ## Next
-1. Feature 3: D12 + A12.
-2. Feature 4: security CI. 3. Feature 5: web UI + A13.
+1. Feature 4: security CI. 2. Feature 5: web UI + A13.
 
 ## Later (evaluation session, paid)
 - **Before 2027-01-14** (gpt-4.1 shutdown): A11 baseline on `legacy-gpt-4.1`, then the

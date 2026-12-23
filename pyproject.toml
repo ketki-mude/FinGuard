@@ -40,6 +40,7 @@ packages = [
     "src/api",
     "src/bank_data",
     "src/bank_mcp",
+    "src/egress_proxy",
     "src/common",
     "src/finguard",
     "src/third_party_mcp",
@@ -71,7 +72,8 @@ select = [
 
 [tool.ruff.lint.isort]
 known-first-party = [
-    "agent", "api", "bank_data", "bank_mcp", "common", "finguard", "third_party_mcp", "redteam",
+    "agent", "api", "bank_data", "bank_mcp", "common", "egress_proxy", "finguard",
+    "third_party_mcp", "redteam",
 ]
 
 # ---------------------------------------------------------------- mypy

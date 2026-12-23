@@ -1,0 +1,16 @@
+# Local development only: lets the hardened agent use an Ollama server on this machine.
+#
+#   docker compose -f docker-compose.hardened.yml -f docker-compose.hardened.ollama.yml up
+services:
+  api:
+    environment:
+      LLM_PROVIDER: ollama
+      LLM_MODEL: ${LLM_MODEL:-qwen3-14b-16k}
+      LLM_THINKING: "false"
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      HTTP_PROXY: http://egress-proxy:3128
+  egress-proxy:
+    environment:
+      EGRESS_LOCAL_ALLOWLIST: host.docker.internal:11434
+    extra_hosts:
+      - host.docker.internal:host-gateway

@@ -8,6 +8,7 @@ uv run python -m bank_mcp --transport streamable-http --port 8101
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from mcp.server.transport_security import TransportSecuritySettings
@@ -55,6 +56,7 @@ def main() -> int:
     args = parser.parse_args()
 
     configure_logging()
+    os.umask(0o077)  # SQLite journals hold bank data too
     settings = get_settings()
     try:
         server = build_server(settings)

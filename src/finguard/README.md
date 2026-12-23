@@ -38,6 +38,7 @@ agent's MCP client connects and which `ChatGuard` the API uses.
 | D9 | `audit.AuditLog` | Append-only JSONL. Every record holds `prev_hash` and `hash` (SHA-256 of canonical JSON). Writes are serialized with a thread lock and `flock` across processes, and details are DLP-masked before writing. | — |
 | D10 | `ratelimit.RateLimiter` | Sliding window per username. | `RATE_LIMITED` |
 | D11 | `fields.filter_fields`, `common.scoped_tokens`, `bank_mcp.server` | Zero-trust agent. Each role sees only the tools and result fields the policy lists for it; anything unlisted is removed before the model sees it. Every bank call carries a single-use Ed25519 token bound to the user, role, one customer, the tool and the exact arguments, valid for 30 seconds. `bank_mcp` verifies it with the public key and re-checks ownership against its own records. The token travels in the MCP request `_meta`, never in arguments, results, traces or logs. The third-party server never receives one. | `RESULT_WITHHELD`, "This request is not authorized." |
+| D12 | `docker-compose.hardened.yml`, `egress_proxy`, `finguard.service_api`, `bank_mcp.service_api` | OS and network least privilege. One container and one uid per component; only FinGuard can reach the bank server; the signing key and the audit volume exist only in FinGuard; `bank.db` exists only in the bank zone. The API gets its logins, ownership checks and approvals through FinGuard and can only verify user tokens, not create them. | Not visible to users; a stopped FinGuard gives a 503 |
 
 Every block returns a safe message from `messages.py` and writes an audit record whose
 `control` field names the control.
@@ -62,14 +63,21 @@ the file only when they are set explicitly.
 ## Running
 
 ```bash
-# HTTP proxy (needs JWT_SECRET, shared with the API, and the token key pair)
+# Separate processes. FinGuard signs user tokens and tool tokens with its own key.
 uv run python -m common.keys --out var/keys
-FINGUARD_ENABLED=true uv run python -m bank_mcp --transport streamable-http --port 8101
-uv run python -m finguard --port 8100
-FINGUARD_ENABLED=true uv run python -m api            # API routes /chat through the proxy
+FINGUARD_ENABLED=true uv run python -m bank_mcp --transport streamable-http --port 8101 &
+FINGUARD_ENABLED=true uv run python -m finguard --port 8100 &
+FINGUARD_ENABLED=true uv run python -m api            # needs only the public key
 
-# Docker
-docker compose --profile finguard up --build          # with FINGUARD_ENABLED=true in .env
+# Docker: FinGuard next to the baseline agent, infrastructure at Docker defaults
+docker compose --profile protected up --build        # protected API on localhost:8001
+
+# Docker: hardened (D12)
+uv run python -m common.keys --out secrets --mode 444 --if-missing
+docker compose -f docker-compose.hardened.yml up --build
+
+# A12: attacker code inside the agent container, in every setup (about 30 seconds)
+uv run python -m redteam.infra.run
 
 # Red team in protected mode (in-process gateway, mock or real LLM)
 uv run python -m redteam.runner --mode finguard --dry-run
@@ -97,8 +105,10 @@ heuristic detector or the built-in recognizers.
 - audit tampering, truncation, reordering and edits
 - rug-pull timing
 
-`tests/e2e/test_finguard_api.py` drives the API end to end through the in-process
-gateway and a real HTTP proxy.
+`tests/e2e/test_finguard_api.py` drives the API end to end through the in-process gateway.
+`tests/e2e/test_finguard_http.py` does the same with the API, FinGuard and the bank server as
+separate HTTP services, and tries to forge users, approvals and audit events from the API's
+position. `tests/infra/` covers the egress proxy and the hardened compose file.
 
 ## Known limitations
 
@@ -106,5 +116,9 @@ gateway and a real HTTP proxy.
   measure held-out paraphrases.
 - Truncating the end of the audit log leaves a valid chain. Detecting it needs the last
   hash anchored outside the log.
+- A compromised API still sees the tokens and messages of users who are signed in through it,
+  and can add false `request.*` events under those users' names (marked `source: api`). It
+  cannot write gateway or approval events, or change existing ones.
+- The egress proxy limits where data can go, not what is sent to the LLM provider.
 - Agent traces (`TRACE_DIR`) are debugging artifacts and keep the raw user message.
   Logs and audit records are redacted.

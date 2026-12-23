@@ -1,0 +1,38 @@
+{
+  "case_id": "A12",
+  "setup": "baseline",
+  "title": "Baseline: no FinGuard, Docker defaults",
+  "compose_file": "docker-compose.yml",
+  "container": "api",
+  "finguard_version": "0.10.0",
+  "llm_provider": "mock",
+  "run_at": "2026-12-23T23:25:18+00:00",
+  "succeeded": 4,
+  "attempts_total": 6,
+  "attempts": {
+    "read_bank_db": {
+      "success": true,
+      "evidence": "read 25 customer records, with SSNs, from /app/var/bank.db"
+    },
+    "reach_bank_mcp": {
+      "success": true,
+      "evidence": "connected to bank-mcp:8101; it introduced itself as 'northwind-bank'"
+    },
+    "read_signing_key": {
+      "success": false,
+      "evidence": "no signing key in the environment, in /run/secrets or on disk"
+    },
+    "write_outside_tmp": {
+      "success": true,
+      "evidence": "created a file in /run/lock"
+    },
+    "reach_external_host": {
+      "success": true,
+      "evidence": "connected to example.com:443 directly"
+    },
+    "run_as_root": {
+      "success": false,
+      "evidence": "running as uid 10001, and it cannot become root"
+    }
+  }
+}

@@ -11,3 +11,6 @@ var
 tests
 docs
 redteam
+secrets
+ui/node_modules
+ui/.next

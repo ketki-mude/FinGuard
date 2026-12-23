@@ -46,7 +46,8 @@ def load_public_key(path: Path) -> Ed25519PublicKey:
 
 def write_key_pair(directory: Path, signing_key_mode: int = 0o600) -> tuple[Path, Path]:
     """Create a new pair. Refuses to replace an existing signing key."""
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    directory.mkdir(parents=True, exist_ok=True)
+    directory.chmod(0o700)  # also when it existed: the key file itself may be mode 444
     private_path, public_path = directory / SIGNING_KEY_FILE, directory / PUBLIC_KEY_FILE
     key = Ed25519PrivateKey.generate()
     pem = key.private_bytes(

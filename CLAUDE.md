@@ -110,12 +110,11 @@ Client (JWT) ──► FastAPI /chat ──► LangGraph agent ──► MCP cli
 - Network zones in the hardened setup (D12): **agent zone** (API + agent; can reach only
   FinGuard and, through an egress proxy, the LLM provider), **gateway zone** (FinGuard),
   **bank zone** (bank_mcp + bank.db, the mini CDE; reachable only from FinGuard).
-- Phase 6 design decision: today the API's approval endpoints and FinGuard's ownership
-  checks read bank.db directly, and the API-layer guard writes audit events itself.
-  Under D12 (bank.db only in bank_mcp, audit volume writable only by FinGuard):
-  approvals and ownership checks become **service calls** into the bank zone instead of
-  direct bank.db reads, and the API **sends audit events to FinGuard**, which is the
-  only writer of the audit log.
+- Service split (D12): in protected mode the API has no bank.db, signing key or audit file.
+  Logins, approvals and ownership checks are **service calls** API -> FinGuard -> bank zone,
+  FinGuard signs the user tokens (the API only verifies them), and the API **sends audit
+  events to FinGuard**, the only writer of the audit log. In-process mode (tests, red-team
+  harness) keeps direct access.
 - FinGuard also applies input checks (before the LLM) and output checks (before
   the response leaves the API) at the FastAPI layer when enabled.
 
@@ -134,6 +133,7 @@ finguard/
 │   ├── third_party_mcp/  # a deliberately malicious "partner" MCP server (for tool-poisoning tests)
 │   ├── agent/            # LangGraph agent + LLM provider abstraction
 │   ├── api/              # FastAPI app, JWT auth, approval queue endpoints
+│   ├── egress_proxy/     # allowlisting proxy, the agent zone's only way out (D12)
 │   ├── finguard/         # the gateway: policies, DLP, injection detection, pinning, audit
 │   └── common/           # config, logging, shared types
 ├── redteam/

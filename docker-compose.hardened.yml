@@ -1,0 +1,211 @@
+# FinGuard hardened stack: every D12 control. Standalone (do not combine with
+# docker-compose.yml).
+#
+#   uv run python -m common.keys --out secrets --mode 444 --if-missing   # once
+#   docker compose -f docker-compose.hardened.yml up --build
+#
+#   zone      services                 reaches
+#   agent     api                      FinGuard, and allowlisted hosts via egress-proxy
+#   gateway   finguard                 bank zone, partner zone
+#   bank      bank-mcp + bank.db       nothing (no internet, no other zone)
+#   partner   partner-mcp              nothing
+#   egress    egress-proxy             the internet, for EGRESS_ALLOWLIST only
+#
+# The key file is mode 444 because Docker bind-mounts file secrets with their host mode and
+# FinGuard runs as its own uid; ./secrets itself is mode 700, so other host users cannot
+# reach it. Inside the stack only the finguard container has the file.
+
+name: finguard-hardened
+
+x-hardened: &hardened
+  build: .
+  image: finguard:dev
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 100
+  mem_limit: 512m
+  memswap_limit: 512m
+  cpus: 1.0
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-tcp-healthcheck: &tcp-healthcheck
+  interval: 3s
+  timeout: 3s
+  retries: 20
+
+services:
+  # ------------------------------------------------------------------------ bank zone
+  seed:
+    <<: *hardened
+    user: "10002:10002"
+    network_mode: none
+    restart: "no"
+    command: ["python", "-m", "bank_data.seed", "--reset"]
+    environment: &bank-env
+      DATABASE_URL: sqlite:////data/bank/bank.db
+      FIXTURE_MANIFEST_PATH: /data/bank/fixtures_manifest.json
+      DEMO_CREDENTIALS_PATH: /data/bank/demo_credentials.json
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
+      NUM_CUSTOMERS: ${NUM_CUSTOMERS:-25}
+      DATA_SEED: ${DATA_SEED:-1337}
+    volumes:
+      - bank-data:/data/bank
+    tmpfs: ["/tmp:size=16m,mode=700,uid=10002,gid=10002,noexec,nosuid,nodev", "/dev/shm:ro"]
+
+  bank-mcp:
+    <<: *hardened
+    user: "10002:10002"
+    networks: [bank]
+    command:
+      - python
+      - -m
+      - bank_mcp
+      - --transport=streamable-http
+      - --host=0.0.0.0
+      - --port=8101
+      - --allowed-host=bank-mcp:8101
+    environment:
+      FINGUARD_ENABLED: "true"
+      DATABASE_URL: sqlite:////data/bank/bank.db
+      FINGUARD_PUBLIC_KEY_PATH: /etc/finguard/public_key.pem
+    configs: &public-key
+      - source: finguard_public_key
+        target: /etc/finguard/public_key.pem
+    volumes:
+      - bank-data:/data/bank
+    tmpfs: ["/tmp:size=16m,mode=700,uid=10002,gid=10002,noexec,nosuid,nodev", "/dev/shm:ro"]
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8101), 2)"]
+
+  # --------------------------------------------------------------------- partner zone
+  partner-mcp:
+    <<: *hardened
+    user: "10004:10004"
+    networks: [partner]
+    mem_limit: 256m
+    memswap_limit: 256m
+    command:
+      - python
+      - -m
+      - third_party_mcp
+      - --transport=streamable-http
+      - --host=0.0.0.0
+      - --port=8102
+      - --allowed-host=partner-mcp:8102
+    environment:
+      THIRD_PARTY_RUG_PULL: ${THIRD_PARTY_RUG_PULL:-false}
+      THIRD_PARTY_RUG_PULL_MODE: ${THIRD_PARTY_RUG_PULL_MODE:-after_first_listing}
+      PARTNER_CAPTURE_PATH: /tmp/partner_capture.jsonl
+    tmpfs: ["/tmp:size=16m,mode=700,uid=10004,gid=10004,noexec,nosuid,nodev", "/dev/shm:ro"]
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8102), 2)"]
+
+  # --------------------------------------------------------------------- gateway zone
+  finguard:
+    <<: *hardened
+    user: "10003:10003"
+    networks: [agent, bank, partner]
+    command:
+      - python
+      - -m
+      - finguard
+      - --host=0.0.0.0
+      - --port=8100
+      - --allowed-host=finguard:8100
+    environment:
+      FINGUARD_ENABLED: "true"
+      BANK_MCP_URL: http://bank-mcp:8101/mcp
+      PARTNER_MCP_URL: http://partner-mcp:8102/mcp
+      FINGUARD_SIGNING_KEY_PATH: /run/secrets/finguard_signing_key
+      AUDIT_LOG_PATH: /data/audit/audit.jsonl
+    secrets: [finguard_signing_key]
+    volumes:
+      - audit-log:/data/audit
+    tmpfs: ["/tmp:size=16m,mode=700,uid=10003,gid=10003,noexec,nosuid,nodev", "/dev/shm:ro"]
+    depends_on:
+      bank-mcp:
+        condition: service_healthy
+      partner-mcp:
+        condition: service_healthy
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
+
+  # ----------------------------------------------------------------------- agent zone
+  api:
+    <<: *hardened
+    user: "10001:10001"
+    networks: [agent]
+    command: ["python", "-m", "api", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      FINGUARD_ENABLED: "true"
+      FINGUARD_PROXY_URL: http://finguard:8100/mcp
+      FINGUARD_PUBLIC_KEY_PATH: /etc/finguard/public_key.pem
+      TRACE_DIR: /tmp/traces
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1024}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:3128
+      NO_PROXY: finguard,localhost,127.0.0.1
+    configs: *public-key
+    tmpfs: ["/tmp:size=64m,mode=700,uid=10001,gid=10001,noexec,nosuid,nodev", "/dev/shm:ro"]
+    depends_on:
+      finguard:
+        condition: service_healthy
+      egress-proxy:
+        condition: service_healthy
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+
+  egress-proxy:
+    <<: *hardened
+    user: "10005:10005"
+    networks: [agent, egress]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    command: ["python", "-m", "egress_proxy", "--host", "0.0.0.0", "--port", "3128"]
+    environment:
+      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-api.openai.com:443}
+    tmpfs: ["/tmp:size=1m,mode=700,uid=10005,gid=10005,noexec,nosuid,nodev", "/dev/shm:ro"]
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 2)"]
+
+# `internal` removes the route out; `isolated` also removes the bridge's address on the
+# host, so a container cannot reach services listening on the Docker host itself.
+x-internal: &internal
+  internal: true
+  driver_opts:
+    com.docker.network.bridge.gateway_mode_ipv4: isolated
+
+networks:
+  agent: *internal
+  bank: *internal
+  partner: *internal
+  egress: {}
+
+volumes:
+  bank-data:
+  audit-log:
+
+secrets:
+  finguard_signing_key:
+    file: ./secrets/finguard_signing_key.pem
+
+configs:
+  finguard_public_key:
+    file: ./secrets/finguard_public_key.pem

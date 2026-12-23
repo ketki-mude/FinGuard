@@ -9,6 +9,7 @@ Without --reset the command refuses to touch a database that already has custome
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -19,6 +20,7 @@ from bank_data.db import (
     make_engine,
     make_session_factory,
     reset_schema,
+    restrict_to_owner,
 )
 from bank_data.generator import generate_bank
 from bank_data.manifest import FixtureManifest, save_manifest
@@ -58,6 +60,7 @@ def seed_database(
             reset_schema(engine)
         else:
             create_schema(engine)
+        restrict_to_owner(database_url)
         session_factory = make_session_factory(engine)
         if customer_count(session_factory) > 0:
             raise AlreadySeededError(
@@ -104,6 +107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     configure_logging()
+    os.umask(0o077)  # the database, manifest and credentials are for their owner only
     password = settings.demo_user_password
     try:
         manifest = seed_database(

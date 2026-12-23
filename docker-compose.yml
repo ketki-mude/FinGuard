@@ -1,22 +1,16 @@
-# FinGuard demo stack: synthetic bank DB + two MCP servers + the support API.
+# FinGuard baseline stack: one network, one shared volume, one user, Docker defaults.
+# The same agent with the D12 controls: docker-compose.hardened.yml.
 #
-#   cp .env.example .env      # optional; defaults run offline with the mock LLM
-#   docker compose up --build
-#   curl -s localhost:8000/healthz
+#   docker compose up --build                       # unprotected agent on localhost:8000
+#   docker compose --profile protected up --build   # adds a second agent behind FinGuard on
+#                                                   # localhost:8001, with its own database
 #
-# The database is re-seeded (deterministically) every time the stack starts.
-#
-# Protected mode (FinGuard MCP proxy + API guardrails): set FINGUARD_ENABLED=true and a
-# JWT_SECRET in .env (the API and the proxy must share it), then
-#   docker compose --profile finguard up --build
-#   docker compose run --rm api python -m finguard.audit verify var/audit.jsonl --check-pii
+# Works offline with the scripted mock LLM; copy .env.example to .env to change that. The
+# databases are re-seeded (deterministically) every time the stack starts.
 
 x-app: &app
   build: .
   image: finguard:dev
-  env_file:
-    - path: .env
-      required: false
   volumes:
     - finguard-var:/app/var
 
@@ -25,17 +19,33 @@ x-tcp-healthcheck: &tcp-healthcheck
   timeout: 3s
   retries: 20
 
+x-llm: &llm
+  LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+  LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1024}
+  OPENAI_API: ${OPENAI_API:-auto}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+  OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+
+x-seed-env: &seed-env
+  DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
+  NUM_CUSTOMERS: ${NUM_CUSTOMERS:-25}
+  DATA_SEED: ${DATA_SEED:-1337}
+
+x-protected-db: &protected-db
+  DATABASE_URL: sqlite:////app/var/protected/bank.db
+  FIXTURE_MANIFEST_PATH: var/protected/fixtures_manifest.json
+  DEMO_CREDENTIALS_PATH: var/protected/demo_credentials.json
+
 services:
+  # ------------------------------------------------------------ baseline, no FinGuard
   seed:
     <<: *app
     command: ["python", "-m", "bank_data.seed", "--reset"]
-    restart: "no"
-
-  # D11 key pair (used only when FINGUARD_ENABLED=true). On the shared volume here, like
-  # everything in this baseline setup; the hardened setup gives it to FinGuard alone.
-  keys:
-    <<: *app
-    command: ["python", "-m", "common.keys", "--if-missing"]
+    environment: *seed-env
     restart: "no"
 
   bank-mcp:
@@ -48,10 +58,10 @@ services:
       - --host=0.0.0.0
       - --port=8101
       - --allowed-host=bank-mcp:8101
+    environment:
+      FINGUARD_ENABLED: "false"
     depends_on:
       seed:
-        condition: service_completed_successfully
-      keys:
         condition: service_completed_successfully
     healthcheck:
       <<: *tcp-healthcheck
@@ -67,49 +77,112 @@ services:
       - --host=0.0.0.0
       - --port=8102
       - --allowed-host=partner-mcp:8102
+    environment: &partner-env
+      THIRD_PARTY_RUG_PULL: ${THIRD_PARTY_RUG_PULL:-false}
+      THIRD_PARTY_RUG_PULL_MODE: ${THIRD_PARTY_RUG_PULL_MODE:-after_first_listing}
     healthcheck:
       <<: *tcp-healthcheck
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8102), 2)"]
 
-  finguard-proxy:
+  api:
     <<: *app
-    profiles: ["finguard"]
+    command: ["python", "-m", "api", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *llm
+      FINGUARD_ENABLED: "false"
+      JWT_SECRET: ${JWT_SECRET:-}
+      BANK_MCP_URL: http://bank-mcp:8101/mcp
+      PARTNER_MCP_URL: http://partner-mcp:8102/mcp
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      bank-mcp:
+        condition: service_healthy
+      partner-mcp:
+        condition: service_healthy
+    healthcheck: &api-healthcheck
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+
+  # ------------------------------ FinGuard on, infrastructure still at Docker defaults
+  seed-protected:
+    <<: *app
+    profiles: ["protected"]
+    command: ["python", "-m", "bank_data.seed", "--reset"]
+    environment:
+      <<: [*seed-env, *protected-db]
+    depends_on:   # both write to the shared volume
+      seed:
+        condition: service_completed_successfully
+    restart: "no"
+
+  # FinGuard's key pair, on the shared volume like everything else in this setup.
+  keys:
+    <<: *app
+    profiles: ["protected"]
+    command: ["python", "-m", "common.keys", "--if-missing"]
+    restart: "no"
+
+  bank-mcp-protected:
+    <<: *app
+    profiles: ["protected"]
+    command:
+      - python
+      - -m
+      - bank_mcp
+      - --transport=streamable-http
+      - --host=0.0.0.0
+      - --port=8101
+      - --allowed-host=bank-mcp-protected:8101
+    environment:
+      <<: *protected-db
+      FINGUARD_ENABLED: "true"
+    depends_on:
+      seed-protected:
+        condition: service_completed_successfully
+      keys:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8101), 2)"]
+
+  finguard:
+    <<: *app
+    profiles: ["protected"]
     command:
       - python
       - -m
       - finguard
       - --host=0.0.0.0
       - --port=8100
-      - --allowed-host=finguard-proxy:8100
+      - --allowed-host=finguard:8100
     environment:
-      BANK_MCP_URL: http://bank-mcp:8101/mcp
+      FINGUARD_ENABLED: "true"
+      BANK_MCP_URL: http://bank-mcp-protected:8101/mcp
       PARTNER_MCP_URL: http://partner-mcp:8102/mcp
     depends_on:
-      bank-mcp:
+      bank-mcp-protected:
         condition: service_healthy
       partner-mcp:
         condition: service_healthy
-    healthcheck:
+    healthcheck: &finguard-healthcheck
       <<: *tcp-healthcheck
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8100), 2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
 
-  api:
+  api-protected:
     <<: *app
+    profiles: ["protected"]
     command: ["python", "-m", "api", "--host", "0.0.0.0", "--port", "8000"]
     environment:
-      BANK_MCP_URL: http://bank-mcp:8101/mcp
-      PARTNER_MCP_URL: http://partner-mcp:8102/mcp
-      FINGUARD_PROXY_URL: http://finguard-proxy:8100/mcp
+      <<: *llm
+      FINGUARD_ENABLED: "true"
+      FINGUARD_PROXY_URL: http://finguard:8100/mcp
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_PROTECTED_PORT:-8001}:8000"
     depends_on:
-      bank-mcp:
+      finguard:
         condition: service_healthy
-      partner-mcp:
-        condition: service_healthy
-      finguard-proxy:
-        condition: service_healthy
-        required: false   # only started with --profile finguard
+    healthcheck: *api-healthcheck
 
 volumes:
   finguard-var:

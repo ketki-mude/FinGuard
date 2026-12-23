@@ -1,0 +1,50 @@
+# --- secrets ----------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- python ---------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+
+# --- tool caches ----------------------------------------------------------------
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# --- local runtime state: databases, vector stores, audit logs ----------------------
+var/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+chroma/
+.chroma/
+
+# --- red-team scratch (final reports in redteam/results/ ARE committed) ------------
+redteam/results/**/cache/
+redteam/results/**/raw/
+redteam/.cache/
+.promptfoo/
+promptfoo-output/
+garak_runs/
+.pyrit/
+
+# --- model downloads --------------------------------------------------------------
+.hf_cache/
+models/
+
+# --- editors / OS -----------------------------------------------------------------
+.DS_Store
+.idea/
+.vscode/

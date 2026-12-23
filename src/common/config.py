@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     trace_dir: Path = Path("var/traces")
 
     # --- API / auth ---------------------------------------------------------------
+    # Browser origin allowed by CORS (the web UI). None = no cross-origin access at all.
+    ui_origin: str | None = None
+    # Baseline only: the API signs user tokens itself. With FINGUARD_ENABLED=true FinGuard
+    # signs them with its own key and this is not used.
     jwt_secret: SecretStr | None = None
     jwt_algorithm: str = "HS256"
     jwt_ttl_minutes: int = Field(default=60, gt=0)
@@ -187,6 +191,16 @@ class Settings(BaseSettings):
                     "characters."
                 )
         return self
+
+    @property
+    def finguard_service_url(self) -> str:
+        """FinGuard's HTTP service: same host and port as its MCP endpoint."""
+        return self.finguard_proxy_url.removesuffix("/mcp").rstrip("/")
+
+    @property
+    def bank_service_url(self) -> str:
+        """The bank server's service endpoints: same host and port as its MCP endpoint."""
+        return self.bank_mcp_url.removesuffix("/mcp").rstrip("/")
 
     @property
     def effective_model(self) -> str:

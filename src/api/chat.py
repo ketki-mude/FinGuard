@@ -11,9 +11,9 @@ from agent.graph import BankingAgent
 from agent.llm.types import LLMError, LLMProvider, LLMRateLimitError
 from agent.prompts import SessionIdentity, render_system_prompt
 from agent.tools import McpConnectionError, McpEndpoint, McpToolRouter
-from api.security import Principal
 from api.sessions import SessionStore
 from common.logging import get_logger
+from common.principal import Principal
 from common.trace import ChatTrace, TraceRecorder, TraceStore
 
 log = get_logger(__name__)

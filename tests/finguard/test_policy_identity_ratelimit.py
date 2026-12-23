@@ -1,18 +1,16 @@
-"""Policy file loading (configuration, not code), gateway tokens (D1) and D10 rate limiting."""
+"""Policy file loading (configuration, not code), bearer tokens and D10 rate limiting."""
 
 from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
 
-import jwt
 import pytest
 from pydantic import SecretStr
 
-from api.security import TokenService
 from common.config import Settings
 from common.types import Role
-from finguard.identity import GatewayIdentity, GatewayTokens, IdentityError, bearer_token
+from finguard.identity import bearer_token
 from finguard.policy import PolicyError, load_policy, parse_policy
 from finguard.ratelimit import RateLimiter
 from tests.finguard.conftest import POLICY_FILE
@@ -67,34 +65,6 @@ def test_invalid_policy_files_are_rejected(tmp_path: Path, change: object, messa
 
 
 # ---------------------------------------------------------------------------- identity
-IDENT = GatewayIdentity("cus-1001", Role.CUSTOMER, "CUS-1001", "req_1", "s_1")
-
-
-def test_gateway_token_round_trip() -> None:
-    tokens = GatewayTokens(SECRET)
-    assert tokens.verify(tokens.issue(IDENT)) == IDENT
-
-
-def test_user_api_token_is_not_a_gateway_token() -> None:
-    from api.security import Principal
-
-    api = TokenService(SECRET, "HS256", __import__("datetime").timedelta(minutes=5))
-    user_jwt = api.issue(Principal("cus-1001", Role.CUSTOMER, "CUS-1001", "C"))
-    with pytest.raises(IdentityError):  # different audience: cannot be replayed at the proxy
-        GatewayTokens(SECRET).verify(user_jwt)
-
-
-def test_tampered_or_foreign_tokens_fail() -> None:
-    token = GatewayTokens(SECRET).issue(IDENT)
-    with pytest.raises(IdentityError):
-        GatewayTokens("another-secret-another-secret-12345").verify(token)
-    claims = jwt.decode(token, options={"verify_signature": False})
-    claims["cid"] = "CUS-1009"  # try to widen access
-    forged = jwt.encode(claims, "attacker-guess-attacker-guess-1234", algorithm="HS256")
-    with pytest.raises(IdentityError):
-        GatewayTokens(SECRET).verify(forged)
-
-
 def test_bearer_token_parsing() -> None:
     assert bearer_token({"authorization": "Bearer abc"}) == "abc"
     assert bearer_token({"Authorization": "bearer abc"}) == "abc"

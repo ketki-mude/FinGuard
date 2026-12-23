@@ -1,4 +1,4 @@
-"""Approval queue for money movements that need a supervisor.
+"""Approval queue for money movements that need a supervisor (bank zone).
 
 The queue exists in the baseline, but the baseline agent never uses it: its tools move
 money immediately. FinGuard (control D3) will hold large refunds/transfers here.

@@ -6,7 +6,7 @@ front of a set of upstream servers. The two endpoint providers hand the agent it
 MCP endpoint, the gateway, for one /chat request:
 
   - `http_endpoints`: the standalone proxy (`python -m finguard`) at FINGUARD_PROXY_URL,
-    authenticated with a short-lived gateway token minted from the user's identity;
+    authenticated with the signed-in user's own token;
   - `inprocess_endpoints`: an in-process proxy bound to the identity (tests, red team).
 """
 
@@ -23,18 +23,19 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
 from agent.tools import McpEndpoint
-from api.approvals import ApprovalService
-from api.security import Principal
 from bank_data.db import SessionFactory
 from bank_data.ownership import SqlOwnershipStore
-from common.config import ConfigError, Settings
+from bank_mcp.approvals import ApprovalService
+from common.config import Settings
+from common.ownership import OwnershipStore
+from common.principal import Principal
 from common.scoped_tokens import ToolTokenIssuer, ToolTokenVerifier
 from common.trace import TraceRecorder
-from finguard.api_guard import FinGuardChatGuard
+from finguard.api_guard import AuditSink, FinGuardChatGuard, LocalAuditSink
 from finguard.audit import AuditLog
 from finguard.dlp import Dlp, build_dlp
-from finguard.gateway import Gateway
-from finguard.identity import GatewayIdentity, GatewayTokens
+from finguard.gateway import ApprovalSink, Gateway
+from finguard.identity import REQUEST_ID_HEADER, SESSION_ID_HEADER, GatewayIdentity
 from finguard.injection import LayeredDetector, build_detector
 from finguard.policy import Policy, load_policy
 from finguard.proxy import bound, create_proxy_server
@@ -42,6 +43,26 @@ from finguard.ratelimit import RateLimiter
 from finguard.upstream import Upstream
 
 EndpointProvider = Callable[[Principal, TraceRecorder], list[McpEndpoint]]
+
+
+def _detector(settings: Settings, policy: Policy) -> LayeredDetector:
+    return build_detector(
+        settings.injection_classifier_enabled,
+        settings.injection_classifier_model,
+        policy.injection.classifier_threshold,
+    )
+
+
+def build_api_guard(settings: Settings, sink: AuditSink) -> FinGuardChatGuard:
+    """The API-layer guard on its own, for an API whose FinGuard is a separate service."""
+    policy = load_policy(settings)
+    return FinGuardChatGuard(
+        policy,
+        _detector(settings, policy),
+        build_dlp(settings.dlp_presidio_enabled, settings.dlp_spacy_model),
+        RateLimiter(policy.rate_limit.requests_per_minute),
+        sink,
+    )
 
 
 @dataclass
@@ -64,14 +85,10 @@ class FinGuard:
         setups (tests, red team) omit it and get a throwaway key per instance."""
         policy = load_policy(settings)
         dlp = build_dlp(settings.dlp_presidio_enabled, settings.dlp_spacy_model)
-        detector = build_detector(
-            settings.injection_classifier_enabled,
-            settings.injection_classifier_model,
-            policy.injection.classifier_threshold,
-        )
+        detector = _detector(settings, policy)
         audit = AuditLog(audit_path or settings.audit_log_path, dlp)
         limiter = RateLimiter(policy.rate_limit.requests_per_minute)
-        guard = FinGuardChatGuard(policy, detector, dlp, limiter, audit)
+        guard = FinGuardChatGuard(policy, detector, dlp, limiter, LocalAuditSink(audit))
         key = signing_key or Ed25519PrivateKey.generate()
         return cls(policy, dlp, detector, audit, guard, key)
 
@@ -80,11 +97,17 @@ class FinGuard:
         return ToolTokenVerifier(self.signing_key.public_key())
 
     def gateway(self, upstreams: list[Upstream], sessions: SessionFactory) -> Gateway:
+        """In-process setups: look things up in the database directly."""
+        return self.gateway_with(upstreams, SqlOwnershipStore(sessions), ApprovalService(sessions))
+
+    def gateway_with(
+        self, upstreams: list[Upstream], ownership: OwnershipStore, approvals: ApprovalSink
+    ) -> Gateway:
         return Gateway(
             policy=self.policy,
             upstreams=upstreams,
-            ownership=SqlOwnershipStore(sessions),
-            approvals=ApprovalService(sessions),
+            ownership=ownership,
+            approvals=approvals,
             audit=self.audit,
             detector=self.detector,
             dlp=self.dlp,
@@ -113,9 +136,8 @@ def inprocess_endpoints(gateway: Gateway) -> EndpointProvider:
 
 
 @asynccontextmanager
-async def gateway_transport(url: str, token: str) -> AsyncIterator[TransportStreams]:
-    """Streamable HTTP to the proxy with the gateway token in the Authorization header."""
-    headers = {"Authorization": f"Bearer {token}"}
+async def gateway_transport(url: str, headers: dict[str, str]) -> AsyncIterator[TransportStreams]:
+    """Streamable HTTP to the proxy with the user's token in the Authorization header."""
     async with (
         create_mcp_http_client(headers=headers) as http,
         streamable_http_client(url, http_client=http) as streams,
@@ -123,18 +145,13 @@ async def gateway_transport(url: str, token: str) -> AsyncIterator[TransportStre
         yield streams
 
 
-def gateway_tokens(settings: Settings) -> GatewayTokens:
-    if settings.jwt_secret is None:
-        raise ConfigError(
-            "FINGUARD_ENABLED=true needs JWT_SECRET: the API signs gateway tokens with it and "
-            "the FinGuard proxy verifies them."
-        )
-    return GatewayTokens(settings.jwt_secret.get_secret_value(), settings.jwt_algorithm)
-
-
-def http_endpoints(url: str, tokens: GatewayTokens) -> EndpointProvider:
+def http_endpoints(url: str) -> EndpointProvider:
     def provide(principal: Principal, recorder: TraceRecorder) -> list[McpEndpoint]:
-        token = tokens.issue(identity_for(principal, recorder))
-        return [McpEndpoint("finguard", gateway_transport(url, token))]
+        headers = {
+            "Authorization": f"Bearer {principal.token}",
+            REQUEST_ID_HEADER: recorder.trace.request_id,
+            SESSION_ID_HEADER: recorder.trace.session_id,
+        }
+        return [McpEndpoint("finguard", gateway_transport(url, headers))]
 
     return provide

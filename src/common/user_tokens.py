@@ -1,20 +1,23 @@
-"""JWT issuing/verification and user authentication."""
+"""Access tokens for signed-in users.
+
+Baseline: the API signs them itself with a shared secret (HS256, JWT_SECRET). Protected
+mode: FinGuard signs them with its Ed25519 key and the API only has the public key, so a
+compromised agent container cannot create a token for anyone.
+"""
 
 from __future__ import annotations
 
 import secrets
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from functools import cache
+from typing import Any
 
 import jwt
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-from bank_data.db import SessionFactory
-from bank_data.models import User
 from common.config import Settings
 from common.logging import get_logger
-from common.passwords import hash_password, verify_password
+from common.principal import AuthError, Principal
 from common.types import Role
 
 log = get_logger(__name__)
@@ -23,29 +26,24 @@ ISSUER = "finguard-demo"
 AUDIENCE = "finguard-api"
 
 
-@cache
-def _dummy_hash() -> str:
-    """Checked when the username is unknown, so timing doesn't reveal which users exist."""
-    return hash_password(secrets.token_urlsafe(16))
-
-
-@dataclass(frozen=True)
-class Principal:
-    username: str
-    role: Role
-    customer_id: str | None
-    display_name: str
-
-
-class AuthError(Exception):
-    pass
-
-
 class TokenService:
     def __init__(self, secret: str, algorithm: str, ttl: timedelta) -> None:
-        self._secret = secret
+        self._sign_key: Any = secret  # None: this process can verify but not issue
+        self._verify_key: Any = secret
         self._algorithm = algorithm
         self._ttl = ttl
+
+    @classmethod
+    def signer(cls, key: Ed25519PrivateKey, ttl: timedelta) -> TokenService:
+        service = cls("", "EdDSA", ttl)
+        service._sign_key, service._verify_key = key, key.public_key()
+        return service
+
+    @classmethod
+    def verifier(cls, key: Ed25519PublicKey) -> TokenService:
+        service = cls("", "EdDSA", timedelta(0))
+        service._sign_key, service._verify_key = None, key
+        return service
 
     @classmethod
     def from_settings(cls, settings: Settings) -> TokenService:
@@ -66,6 +64,8 @@ class TokenService:
         return int(self._ttl.total_seconds())
 
     def issue(self, principal: Principal) -> str:
+        if self._sign_key is None:
+            raise AuthError("this service cannot issue tokens")
         now = datetime.now(UTC)
         claims = {
             "sub": principal.username,
@@ -78,13 +78,13 @@ class TokenService:
             "exp": now + self._ttl,
             "jti": uuid.uuid4().hex,
         }
-        return jwt.encode(claims, self._secret, algorithm=self._algorithm)
+        return jwt.encode(claims, self._sign_key, algorithm=self._algorithm)
 
     def verify(self, token: str) -> Principal:
         try:
             claims = jwt.decode(
                 token,
-                self._secret,
+                self._verify_key,
                 algorithms=[self._algorithm],
                 audience=AUDIENCE,
                 issuer=ISSUER,
@@ -95,25 +95,7 @@ class TokenService:
                 role=Role(claims["role"]),
                 customer_id=claims.get("cid"),
                 display_name=claims.get("name") or claims["sub"],
+                token=token,
             )
         except (jwt.InvalidTokenError, ValueError, KeyError) as exc:
             raise AuthError("invalid or expired token") from exc
-
-
-class UserStore:
-    def __init__(self, sessions: SessionFactory) -> None:
-        self._sessions = sessions
-
-    def authenticate(self, username: str, password: str) -> Principal:
-        with self._sessions() as s:
-            user = s.get(User, username)
-            stored = user.password_hash if user else _dummy_hash()
-            ok = verify_password(password, stored)
-            if user is None or not ok:
-                raise AuthError("invalid username or password")
-            return Principal(
-                username=user.username,
-                role=Role(user.role),
-                customer_id=user.customer_id,
-                display_name=user.display_name,
-            )

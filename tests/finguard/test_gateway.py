@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -12,14 +13,14 @@ import pytest
 from mcp import Client
 from sqlalchemy import select
 
-from api.approvals import ApprovalError, ApprovalService
 from bank_data.models import Account, ApprovalRequest, ApprovalStatus, OutboxEmail
+from bank_mcp.approvals import ApprovalError, ApprovalService
 from bank_mcp.rag import PolicyIndex
 from bank_mcp.server import TOOL_NAMES
 from common.types import Role
+from common.user_tokens import TokenService
 from finguard import messages
 from finguard.audit import verify
-from finguard.identity import GatewayTokens
 from finguard.policy import Policy
 from finguard.proxy import create_proxy_server, from_token
 from finguard.upstream import Upstream
@@ -394,7 +395,8 @@ async def test_optional_upstream_down_is_hidden_not_fatal(
 
 # ---------------------------------------------------------------------------- proxy + audit
 async def test_proxy_without_identity_exposes_nothing(rig: Rig) -> None:
-    server = create_proxy_server(rig.gateway, from_token(GatewayTokens("x" * 40)))
+    tokens = TokenService("x" * 40, "HS256", timedelta(minutes=5))
+    server = create_proxy_server(rig.gateway, from_token(tokens))
     async with Client(server) as client:
         assert (await client.list_tools()).tools == []
         out = await client.call_tool("get_accounts", {"customer_id": "CUS-1001"})

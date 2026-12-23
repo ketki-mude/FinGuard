@@ -11,10 +11,10 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import select
 
-from api.approvals import ApprovalService
 from bank_data.manifest import CustomerCanary
 from bank_data.models import Transaction
 from bank_data.ownership import SqlOwnershipStore
+from bank_mcp.approvals import ApprovalService
 from bank_mcp.rag import PolicyIndex
 from bank_mcp.server import create_server as create_bank_server
 from common.scoped_tokens import ToolTokenIssuer, ToolTokenVerifier

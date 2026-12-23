@@ -39,8 +39,8 @@ from typing import Any, Protocol, cast
 
 from mcp import types
 
-from api.approvals import ApprovalCreate, ApprovalOut
 from bank_data.models import ApprovalKind
+from bank_mcp.approvals import ApprovalCreate, ApprovalOut
 from common.logging import get_logger
 from common.ownership import OwnershipStore, owner_of, owners_named
 from common.scoped_tokens import META_KEY, ToolTokenIssuer
@@ -58,6 +58,7 @@ from finguard.authz import (
     validate_bank_args,
     validate_schema_args,
 )
+from finguard.bank_client import BankUnavailableError
 from finguard.dlp import Dlp
 from finguard.fields import filter_fields
 from finguard.identity import GatewayIdentity
@@ -74,7 +75,7 @@ _MIN_SCAN_LENGTH = 12
 
 
 class ApprovalSink(Protocol):
-    """What the gateway needs from api.approvals.ApprovalService."""
+    """What the gateway needs from bank_mcp.approvals.ApprovalService."""
 
     def create(self, requested_by: str, data: ApprovalCreate) -> ApprovalOut: ...
 
@@ -320,6 +321,13 @@ class Gateway:
             if held is not None:
                 return held
             return await self._forward(ctx, t0)
+        except BankUnavailableError as exc:
+            # Cannot check ownership or hold for approval: fail closed.
+            log.error("bank_service_unavailable", extra={"tool": name, "error": str(exc)})
+            self._emit(
+                ident, None, "tool.error", "info", None, tool=name, detail={"error": str(exc)}
+            )
+            return ToolOutcome(messages.UPSTREAM_ERROR, is_error=True)
         except BlockedError as b:
             ctx.timings["total"] = round((time.perf_counter() - t0) * 1000, 3)
             self._emit(

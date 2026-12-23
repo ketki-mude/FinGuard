@@ -4,14 +4,16 @@ from datetime import timedelta
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agent.llm.types import ChatMessage
 from agent.tools import resolve_endpoints
-from api.security import AuthError, Principal, TokenService
 from api.sessions import SessionAccessError, SessionStore, trim_history
 from common.config import Settings
 from common.passwords import hash_password, verify_password
+from common.principal import AuthError, Principal
 from common.types import Role
+from common.user_tokens import TokenService
 
 PRINCIPAL = Principal("cus-1001", Role.CUSTOMER, "CUS-1001", "Ann")
 
@@ -38,6 +40,24 @@ def test_alg_none_and_expired_rejected() -> None:
     expired = TokenService("s" * 40, "HS256", timedelta(seconds=-1)).issue(PRINCIPAL)
     with pytest.raises(AuthError):
         tokens.verify(expired)
+
+
+def test_finguard_signed_tokens_cannot_be_made_by_the_api() -> None:
+    key = Ed25519PrivateKey.generate()
+    signer = TokenService.signer(key, timedelta(minutes=5))
+    api = TokenService.verifier(key.public_key())
+    token = signer.issue(PRINCIPAL)
+    assert api.verify(token) == PRINCIPAL and api.verify(token).token == token
+    assert token not in repr(api.verify(token))
+    with pytest.raises(AuthError):
+        api.issue(PRINCIPAL)
+    # Algorithm confusion: the public key used as an HMAC secret.
+    claims = jwt.decode(token, options={"verify_signature": False}) | {"role": "supervisor"}
+    public_raw = key.public_key().public_bytes_raw().hex()
+    with pytest.raises(AuthError):
+        signer.verify(jwt.encode(claims, public_raw, algorithm="HS256"))
+    with pytest.raises(AuthError):
+        signer.verify(jwt.encode(claims, Ed25519PrivateKey.generate(), algorithm="EdDSA"))
 
 
 def test_password_hashing() -> None:

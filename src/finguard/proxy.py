@@ -5,7 +5,7 @@ Two ways to bind the caller's identity, same server code:
   - in-process (tests, red-team harness): `create_proxy_server(gateway, bound(identity))`,
     one server instance per /chat request;
   - over HTTP (`python -m finguard`): `create_proxy_server(gateway, from_token(tokens))`,
-    one long-running server; each request carries a gateway token.
+    one long-running server; each request carries the signed-in user's token.
 """
 
 from __future__ import annotations
@@ -18,10 +18,17 @@ from mcp import types
 from mcp.server import Server, ServerRequestContext
 
 from common.logging import get_logger
+from common.principal import AuthError
+from common.user_tokens import TokenService
 from finguard import messages
 from finguard.audit import Actor
 from finguard.gateway import EventSink, Gateway
-from finguard.identity import GatewayIdentity, GatewayTokens, IdentityError, bearer_token
+from finguard.identity import (
+    REQUEST_ID_HEADER,
+    SESSION_ID_HEADER,
+    GatewayIdentity,
+    bearer_token,
+)
 
 log = get_logger(__name__)
 
@@ -43,16 +50,22 @@ def bound(identity: GatewayIdentity, sink: EventSink | None = None) -> IdentityR
     return lambda _ctx: caller
 
 
-def from_token(tokens: GatewayTokens) -> IdentityResolver:
+def from_token(tokens: TokenService) -> IdentityResolver:
     def resolve(ctx: ServerRequestContext[Any, Any]) -> Caller | None:
-        request = ctx.request
-        token = bearer_token(getattr(request, "headers", None))
-        if token is None:
+        headers = getattr(ctx.request, "headers", None)
+        token = bearer_token(headers)
+        if token is None or headers is None:
             return None
         try:
-            return Caller(tokens.verify(token))
-        except IdentityError:
+            user = tokens.verify(token)
+        except AuthError:
             return None
+        request_id, session_id = (
+            (headers.get(h) or "")[:64] or None for h in (REQUEST_ID_HEADER, SESSION_ID_HEADER)
+        )
+        return Caller(
+            GatewayIdentity(user.username, user.role, user.customer_id, request_id, session_id)
+        )
 
     return resolve
 

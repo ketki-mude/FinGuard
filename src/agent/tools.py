@@ -29,7 +29,7 @@ from common.trace import ToolCallEvent, ToolDefinitionRecord, ToolListingEvent, 
 log = get_logger(__name__)
 
 # A Streamable HTTP URL, an in-process server (tests), or a ready transport (used to reach
-# the FinGuard proxy with a per-request gateway token in the Authorization header).
+# the FinGuard proxy with the user's token in the Authorization header).
 McpTarget = str | MCPServer[Any] | Server[Any] | Transport
 
 
@@ -47,7 +47,7 @@ def resolve_endpoints(settings: Settings) -> list[McpEndpoint]:
     if settings.finguard_enabled:
         # Protected mode: the agent's only MCP server is the FinGuard proxy, which fronts
         # bank_mcp and third_party_mcp and enforces the controls on every call. The API
-        # (api.container) adds the per-request identity token; a bare URL lists no tools.
+        # (api.container) adds the user's token to every request; a bare URL lists no tools.
         return [McpEndpoint("finguard", settings.finguard_proxy_url)]
     endpoints = [McpEndpoint("bank", settings.bank_mcp_url)]
     if settings.partner_mcp_enabled:

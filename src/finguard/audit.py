@@ -55,24 +55,19 @@ def record_hash(record: dict[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(canonical(record)).hexdigest()
 
 
-def _last_line(fh: Any) -> bytes | None:
-    """The last non-empty line of a binary file opened for reading."""
+def _lines_backwards(fh: Any) -> Iterator[bytes]:
+    """Non-empty complete lines of a binary file, last one first."""
     fh.seek(0, os.SEEK_END)
-    end = fh.tell()
-    if end == 0:
-        return None
-    block = 4096
-    data = b""
-    pos = end
+    pos, rest = fh.tell(), b""
     while pos > 0:
-        step = min(block, pos)
+        step = min(8192, pos)
         pos -= step
         fh.seek(pos)
-        data = fh.read(step) + data
-        lines = data.rstrip(b"\n").split(b"\n")
-        if len(lines) > 1 or pos == 0:
-            return lines[-1] if lines[-1] else None
-    return None
+        lines = (fh.read(step) + rest).split(b"\n")
+        rest = lines[0]  # may be the tail of a longer line: finish it with the next block
+        yield from (line for line in reversed(lines[1:]) if line)
+    if rest:
+        yield rest
 
 
 class AuditLog:
@@ -107,7 +102,7 @@ class AuditLog:
             with self.path.open("a+b") as fh:
                 fcntl.flock(fh, fcntl.LOCK_EX)
                 try:
-                    last = _last_line(fh)
+                    last = next(_lines_backwards(fh), None)
                     if last is None:
                         seq, prev = 0, GENESIS_HASH
                     else:
@@ -135,6 +130,20 @@ class AuditLog:
                 finally:
                     fcntl.flock(fh, fcntl.LOCK_UN)
         return record
+
+    def tail(self, limit: int, after: int = -1) -> list[dict[str, Any]]:
+        """The newest `limit` records with seq > after, oldest first. Reads backwards from
+        the end, so polling a long log stays cheap."""
+        if not self.path.exists():
+            return []
+        found: list[dict[str, Any]] = []
+        with self.path.open("rb") as fh:
+            for line in _lines_backwards(fh):
+                record: dict[str, Any] = json.loads(line)
+                if len(found) >= limit or int(record["seq"]) <= after:
+                    break
+                found.append(record)
+        return found[::-1]
 
     def records(self) -> Iterator[dict[str, Any]]:
         yield from read_records(self.path)

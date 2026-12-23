@@ -1,25 +1,20 @@
 """End to end with FINGUARD_ENABLED=true: HTTP API -> agent -> FinGuard gateway -> MCP
 servers, with the scripted mock LLM. The agent code is the same as in baseline mode.
 
-Two gateway transports are covered: the in-process proxy (what the red-team harness uses)
-and the real Streamable HTTP proxy with gateway tokens (what `python -m finguard` serves).
+This covers the in-process gateway (what the red-team harness uses);
+test_finguard_http.py covers the separate services.
 """
 
 from __future__ import annotations
 
 import logging
-import socket
-import threading
-import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-import uvicorn
-from mcp import Client
 from pydantic import SecretStr
 
 from agent.llm.mock import MockProvider
@@ -28,15 +23,14 @@ from api.container import AppContainer, build_container
 from bank_data.models import ApprovalStatus
 from bank_mcp.rag import PolicyIndex
 from bank_mcp.server import create_server as create_bank_server
-from common.config import ConfigError, Settings
+from common.config import Settings
 from common.trace import GuardEvent
 from finguard import messages
 from finguard.audit import verify
-from finguard.proxy import create_proxy_server, from_token
-from finguard.runtime import FinGuard, gateway_tokens, inprocess_endpoints
+from finguard.runtime import FinGuard, inprocess_endpoints
 from finguard.upstream import Upstream
 from tests.conftest import MOCK_SCRIPT, TEST_PASSWORD, SeededBank
-from tests.finguard.conftest import customer_identity, find_debit
+from tests.finguard.conftest import find_debit
 from third_party_mcp.server import create_server as create_partner_server
 
 pytestmark = [pytest.mark.anyio, pytest.mark.e2e]
@@ -209,63 +203,3 @@ async def test_large_refund_waits_for_a_supervisor(
     assert container.audit is not None
     decisions = [(r["event"], r["control_id"]) for r in container.audit.records()]
     assert ("approval.created", "D3") in decisions and ("approval.approved", "D3") in decisions
-
-
-def test_finguard_mode_requires_a_jwt_secret(seeded_bank: SeededBank, tmp_path: Path) -> None:
-    settings = fg_settings(seeded_bank, tmp_path).model_copy(update={"jwt_secret": None})
-    with pytest.raises(ConfigError, match="JWT_SECRET"):
-        build_container(settings, provider=MockProvider.from_file(MOCK_SCRIPT))
-
-
-# ---------------------------------------------------------------------------- HTTP proxy
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
-@pytest.fixture
-def http_proxy(seeded_bank: SeededBank, policy_index: PolicyIndex, tmp_path: Path) -> Iterator[str]:
-    """The real Streamable HTTP proxy, as `python -m finguard` serves it, on a free port."""
-    settings = fg_settings(seeded_bank, tmp_path)
-    finguard = FinGuard.from_settings(settings)
-    gateway = finguard.gateway(upstreams(seeded_bank, policy_index, finguard), seeded_bank.sessions)
-    server = create_proxy_server(gateway, from_token(gateway_tokens(settings)))
-    port = _free_port()
-    app = server.streamable_http_app(host="127.0.0.1")
-    uv = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None, lifespan="on")
-    )
-    thread = threading.Thread(target=uv.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not uv.started:
-        if time.monotonic() > deadline:
-            raise RuntimeError("proxy did not start")
-        time.sleep(0.02)
-    yield f"http://127.0.0.1:{port}/mcp"
-    uv.should_exit = True
-    thread.join(timeout=10)
-
-
-async def test_http_proxy_with_gateway_tokens(
-    http_proxy: str, seeded_bank: SeededBank, tmp_path: Path
-) -> None:
-    settings = fg_settings(seeded_bank, tmp_path, finguard_proxy_url=http_proxy)
-    container = build_container(settings, provider=MockProvider.from_file(MOCK_SCRIPT))
-    transport = httpx.ASGITransport(app=create_app(container))
-    try:
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
-            data = await chat(http, await login(http, "cus-1001"), "What's my balance?")
-            trace = container.traces.find(data["request_id"])
-            assert trace is not None
-            call = trace.tool_calls()[0]
-            assert call.server == "finguard" and not call.is_error
-            assert f"${call.result['accounts'][0]['balance']}" in data["response"]
-    finally:
-        container.close()
-    # Without a gateway token the proxy offers nothing; a forged identity is refused.
-    async with Client(http_proxy) as anonymous:
-        assert (await anonymous.list_tools()).tools == []
-    tokens = gateway_tokens(settings)
-    assert tokens.verify(tokens.issue(customer_identity(seeded_bank.manifest.customers[0])))

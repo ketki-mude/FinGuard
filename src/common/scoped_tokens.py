@@ -30,6 +30,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from common.types import Role
 
 META_KEY: Final = "northwind.example/tool-token"
+# The same token authorizes FinGuard's service calls into the bank zone (login, ownership
+# lookups, approvals), sent in this header. Their "tool" is SERVICE_PREFIX + operation,
+# which no MCP tool can be called.
+SERVICE_HEADER: Final = "X-Northwind-Token"
+SERVICE_PREFIX: Final = "service:"
+_NO_ROLE: Final = "service"  # `role` claim of calls FinGuard makes for itself
 ALGORITHM: Final = "EdDSA"
 ISSUER: Final = "finguard-gateway"
 TOOL_AUDIENCE: Final = "northwind-bank-tools"
@@ -43,7 +49,7 @@ class ScopedTokenError(Exception):
 @dataclass(frozen=True)
 class ToolGrant:
     username: str
-    role: Role
+    role: Role | None  # None: FinGuard itself, not on behalf of a user
     customer_id: str | None
     tool: str
     token_id: str
@@ -70,7 +76,7 @@ class ToolTokenIssuer:
         self,
         *,
         username: str,
-        role: Role,
+        role: Role | None,
         customer_id: str | None,
         tool: str,
         arguments: Mapping[str, Any],
@@ -83,7 +89,7 @@ class ToolTokenIssuer:
             "iss": ISSUER,
             "aud": TOOL_AUDIENCE,
             "sub": username,
-            "role": role.value,
+            "role": role.value if role else _NO_ROLE,
             "cust": customer_id,
             "tool": tool,
             "args": arguments_hash(arguments),
@@ -116,7 +122,7 @@ class ToolTokenVerifier:
             )
             grant = ToolGrant(
                 username=claims["sub"],
-                role=Role(claims["role"]),
+                role=None if claims["role"] == _NO_ROLE else Role(claims["role"]),
                 customer_id=claims["cust"],
                 tool=claims["tool"],
                 token_id=claims["jti"],

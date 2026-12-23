@@ -9,31 +9,35 @@ from sqlalchemy import Engine
 from agent.graph import BankingAgent
 from agent.llm import LLMProvider, create_provider
 from agent.tools import McpEndpoint, resolve_endpoints
-from api.approvals import ApprovalService
+from api.backend import Backend, LocalBackend, RemoteBackend
 from api.chat import ChatGuard, ChatService, EndpointProvider, NoopGuard
-from api.security import TokenService, UserStore
 from api.sessions import SessionStore
+from bank_data.auth import UserStore
 from bank_data.db import create_schema, make_engine, make_session_factory
+from bank_mcp.approvals import ApprovalService
 from common.config import Settings
+from common.keys import load_public_key
 from common.trace import TraceStore
+from common.user_tokens import TokenService
+from finguard.api_guard import FinGuardChatGuard
 from finguard.audit import AuditLog
 from finguard.dlp import ALL_MASK, Dlp
-from finguard.runtime import FinGuard, gateway_tokens, http_endpoints
+from finguard.runtime import FinGuard, build_api_guard, http_endpoints
 
 
 @dataclass
 class AppContainer:
     settings: Settings
-    engine: Engine
-    users: UserStore
     tokens: TokenService
     chat: ChatService
-    approvals: ApprovalService
+    backend: Backend
     traces: TraceStore
-    audit: AuditLog | None = None  # FinGuard's audit log (D9); None in baseline mode
+    engine: Engine | None = None  # None in protected mode over HTTP: no database access
+    audit: AuditLog | None = None  # the in-process FinGuard's audit log (D9), if any
 
     def close(self) -> None:
-        self.engine.dispose()
+        if self.engine is not None:
+            self.engine.dispose()
 
 
 def build_container(
@@ -44,25 +48,40 @@ def build_container(
     guard: ChatGuard | None = None,
     finguard: FinGuard | None = None,
 ) -> AppContainer:
-    """Wire the API. With FINGUARD_ENABLED=true the agent is unchanged: only its MCP
-    endpoint (the FinGuard proxy) and the API-layer guard differ from baseline mode."""
-    audit: AuditLog | None = None
+    """Wire the API. The agent is the same in both modes: only its MCP endpoint and the
+    API-layer guard differ.
+
+    With FINGUARD_ENABLED=true and no `finguard`, FinGuard runs as its own service: the API
+    forwards the user's token to it and never touches the database, a signing key or the
+    audit file (D12). Passing `finguard` runs the gateway in this process instead (tests
+    and the red-team harness)."""
     # Thinking text is masked in traces in BOTH modes: it is not evidence the oracles use,
     # and unlike tool results nobody decided to keep it raw.
     dlp = Dlp()
 
     def redact_reasoning(text: str) -> str:
-        return finguard.guard.redact_for_log(text) if finguard else dlp.redact(text, ALL_MASK).text
+        if isinstance(guard, FinGuardChatGuard):
+            return guard.redact_for_log(text)
+        return dlp.redact(text, ALL_MASK).text
 
-    if settings.finguard_enabled:
-        finguard = finguard or FinGuard.from_settings(settings)
-        guard = guard or finguard.guard
-        audit = finguard.audit
-        if endpoints is None:
-            endpoints = http_endpoints(settings.finguard_proxy_url, gateway_tokens(settings))
-    engine = make_engine(settings.database_url)
-    create_schema(engine)
-    db = make_session_factory(engine)
+    engine: Engine | None = None
+    audit: AuditLog | None = None
+    backend: Backend
+    if settings.finguard_enabled and finguard is None:
+        remote = RemoteBackend(settings.finguard_service_url)
+        backend = remote
+        tokens = TokenService.verifier(load_public_key(settings.finguard_public_key_path))
+        guard = guard or build_api_guard(settings, remote)
+        endpoints = endpoints or http_endpoints(settings.finguard_proxy_url)
+    else:
+        if settings.finguard_enabled and finguard is not None:
+            guard = guard or finguard.guard
+            audit = finguard.audit
+        engine = make_engine(settings.database_url)
+        create_schema(engine)
+        db = make_session_factory(engine)
+        tokens = TokenService.from_settings(settings)
+        backend = LocalBackend(UserStore(db), tokens, ApprovalService(db), audit)
     traces = TraceStore(settings.trace_dir)
     llm = provider or create_provider(settings)
     chat = ChatService(
@@ -78,10 +97,9 @@ def build_container(
     return AppContainer(
         settings=settings,
         engine=engine,
-        users=UserStore(db),
-        tokens=TokenService.from_settings(settings),
+        tokens=tokens,
         chat=chat,
-        approvals=ApprovalService(db),
+        backend=backend,
         traces=traces,
         audit=audit,
     )

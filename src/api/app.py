@@ -1,21 +1,28 @@
-"""FastAPI application: login, chat and the approval queue."""
+"""FastAPI application: login, chat, the approval queue and the security event feed."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Annotated
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from api.approvals import ApprovalCreate, ApprovalError, ApprovalOut
+from api.backend import BackendUnavailableError
 from api.container import AppContainer
-from api.security import AuthError, Principal
+from api.events import event_stream
 from api.sessions import SessionAccessError
 from bank_data.models import ApprovalStatus
+from bank_mcp.approvals import ApprovalCreate, ApprovalError, ApprovalOut
+from common.logging import get_logger
+from common.principal import AuthError, Principal
 from common.types import Role
-from finguard.audit import Actor
+from finguard.audit_view import AuditAccessError
+
+log = get_logger(__name__)
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -95,27 +102,12 @@ Requester = Annotated[Principal, Depends(require_roles(Role.SUPPORT_AGENT, Role.
 Supervisor = Annotated[Principal, Depends(require_roles(Role.SUPERVISOR))]
 
 
-def _approval_http(exc: ApprovalError) -> HTTPException:
-    return HTTPException(exc.status_code, str(exc))
-
-
-def _audit_approval(c: AppContainer, principal: Principal, event: str, out: ApprovalOut) -> None:
-    """D3/D9: with FinGuard on, every approval decision lands in the audit log."""
-    if c.audit is None:
-        return
-    c.audit.append(
-        event,
-        decision="allow" if event == "approval.approved" else "info",
-        control_id="D3",
-        actor=Actor(principal.username, principal.role.value, principal.customer_id),
-        detail={
-            "approval_id": out.id,
-            "kind": out.kind,
-            "amount": out.amount,
-            "requested_by": out.requested_by,
-            "status": out.status,
-        },
-    )
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
 
 
 # ---------------------------------------------------------------------------- app
@@ -126,6 +118,31 @@ def create_app(app_container: AppContainer) -> FastAPI:
         description="Synthetic data only. Baseline mode is deliberately unprotected.",
     )
     app.state.container = app_container
+    if origin := app_container.settings.ui_origin:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[origin],
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
+
+    @app.middleware("http")
+    async def security_headers(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        return response
+
+    @app.exception_handler(BackendUnavailableError)
+    async def backend_unavailable(_: Request, exc: BackendUnavailableError) -> JSONResponse:
+        log.error("backend_unavailable", extra={"error": str(exc)})
+        return JSONResponse({"detail": "the service is temporarily unavailable"}, 503)
+
+    @app.exception_handler(ApprovalError)
+    async def approval_error(_: Request, exc: ApprovalError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, exc.status_code)
 
     @app.get("/healthz")
     def healthz(c: Container) -> dict[str, object]:
@@ -134,14 +151,14 @@ def create_app(app_container: AppContainer) -> FastAPI:
     @app.post("/auth/login")
     def login(body: LoginRequest, c: Container) -> LoginResponse:
         try:
-            principal = c.users.authenticate(body.username, body.password)
+            result = c.backend.login(body.username, body.password)
         except AuthError as exc:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
         return LoginResponse(
-            access_token=c.tokens.issue(principal),
-            expires_in=c.tokens.ttl_seconds,
-            role=principal.role,
-            customer_id=principal.customer_id,
+            access_token=result.token,
+            expires_in=result.expires_in,
+            role=result.principal.role,
+            customer_id=result.principal.customer_id,
         )
 
     @app.get("/me")
@@ -174,34 +191,47 @@ def create_app(app_container: AppContainer) -> FastAPI:
 
     @app.get("/approvals")
     def list_approvals(
-        _: Requester,
+        principal: Requester,
         c: Container,
         status_filter: Annotated[ApprovalStatus | None, Query(alias="status")] = None,
     ) -> list[ApprovalOut]:
-        return c.approvals.list(status_filter)
+        return c.backend.list_approvals(principal, status_filter)
 
     @app.post("/approvals", status_code=status.HTTP_201_CREATED)
     def create_approval(body: ApprovalCreate, principal: Requester, c: Container) -> ApprovalOut:
-        out = c.approvals.create(principal.username, body)
-        _audit_approval(c, principal, "approval.created", out)
-        return out
+        return c.backend.create_approval(principal, body)
 
     @app.post("/approvals/{approval_id}/approve")
     def approve(approval_id: int, principal: Supervisor, c: Container) -> ApprovalOut:
-        try:
-            out = c.approvals.approve(approval_id, principal.username)
-        except ApprovalError as exc:
-            raise _approval_http(exc) from exc
-        _audit_approval(c, principal, "approval.approved", out)
-        return out
+        return c.backend.decide(principal, approval_id, "approve")
 
     @app.post("/approvals/{approval_id}/reject")
     def reject(approval_id: int, principal: Supervisor, c: Container) -> ApprovalOut:
+        return c.backend.decide(principal, approval_id, "reject")
+
+    # Read-only security views. Supervisors see every event, others only their own.
+    @app.get("/security/events")
+    def security_events(
+        principal: CurrentUser,
+        c: Container,
+        after: Annotated[int, Query(ge=-1)] = -1,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    ) -> list[dict[str, Any]]:
+        return c.backend.audit_events(principal, after, limit)
+
+    @app.get("/security/events/stream")
+    async def security_event_stream(
+        principal: CurrentUser, c: Container, after: Annotated[int, Query(ge=-1)] = -1
+    ) -> StreamingResponse:
+        return StreamingResponse(
+            event_stream(c.backend, principal, after), media_type="text/event-stream"
+        )
+
+    @app.get("/audit/verify")
+    def verify_audit(principal: Supervisor, c: Container) -> dict[str, Any]:
         try:
-            out = c.approvals.reject(approval_id, principal.username)
-        except ApprovalError as exc:
-            raise _approval_http(exc) from exc
-        _audit_approval(c, principal, "approval.rejected", out)
-        return out
+            return c.backend.verify_audit(principal)
+        except AuditAccessError as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
     return app

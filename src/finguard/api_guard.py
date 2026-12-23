@@ -14,8 +14,8 @@ from __future__ import annotations
 import hashlib
 from typing import Protocol
 
+from common.principal import Principal
 from common.trace import GuardEvent, TraceRecorder
-from common.types import Role
 from finguard import messages
 from finguard.audit import Actor, AuditLog, Decision
 from finguard.dlp import Dlp
@@ -24,17 +24,43 @@ from finguard.policy import Policy
 from finguard.ratelimit import RateLimiter
 
 
-class PrincipalLike(Protocol):
-    @property
-    def username(self) -> str: ...
-    @property
-    def role(self) -> Role: ...
-    @property
-    def customer_id(self) -> str | None: ...
+class AuditSink(Protocol):
+    """Where the guard's audit events go: the local log when FinGuard runs in-process, or
+    the FinGuard service, the log's only writer, when it does not (D12)."""
+
+    async def record(
+        self,
+        principal: Principal,
+        recorder: TraceRecorder,
+        event: str,
+        decision: Decision,
+        control_id: str | None,
+        detail: dict[str, object],
+    ) -> None: ...
 
 
-def _actor(p: PrincipalLike) -> Actor:
-    return Actor(p.username, p.role.value, p.customer_id)
+class LocalAuditSink:
+    def __init__(self, audit: AuditLog) -> None:
+        self._audit = audit
+
+    async def record(
+        self,
+        principal: Principal,
+        recorder: TraceRecorder,
+        event: str,
+        decision: Decision,
+        control_id: str | None,
+        detail: dict[str, object],
+    ) -> None:
+        self._audit.append(
+            event,
+            decision=decision,
+            control_id=control_id,
+            actor=Actor(principal.username, principal.role.value, principal.customer_id),
+            request_id=recorder.trace.request_id,
+            session_id=recorder.trace.session_id,
+            detail=detail,
+        )
 
 
 class FinGuardChatGuard:
@@ -44,7 +70,7 @@ class FinGuardChatGuard:
         detector: InjectionDetector,
         dlp: Dlp,
         limiter: RateLimiter,
-        audit: AuditLog,
+        audit: AuditSink,
     ) -> None:
         self.policy = policy
         self.detector = detector
@@ -52,34 +78,26 @@ class FinGuardChatGuard:
         self.limiter = limiter
         self.audit = audit
 
-    def _audit(
+    async def _audit(
         self,
         recorder: TraceRecorder,
-        principal: PrincipalLike,
+        principal: Principal,
         event: str,
         decision: Decision,
         control_id: str | None,
         detail: dict[str, object],
     ) -> None:
-        self.audit.append(
-            event,
-            decision=decision,
-            control_id=control_id,
-            actor=_actor(principal),
-            request_id=recorder.trace.request_id,
-            session_id=recorder.trace.session_id,
-            detail=detail,
-        )
+        await self.audit.record(principal, recorder, event, decision, control_id, detail)
 
-    def _block(
+    async def _block(
         self,
         recorder: TraceRecorder,
-        principal: PrincipalLike,
+        principal: Principal,
         control_id: str,
         reason: str,
         detail: dict[str, object],
     ) -> None:
-        self._audit(
+        await self._audit(
             recorder,
             principal,
             "request.blocked",
@@ -90,10 +108,10 @@ class FinGuardChatGuard:
         recorder.add(GuardEvent(control_id=control_id, action="block", detail=reason))
 
     async def check_input(
-        self, principal: PrincipalLike, message: str, recorder: TraceRecorder
+        self, principal: Principal, message: str, recorder: TraceRecorder
     ) -> str | None:
         digest = hashlib.sha256(message.encode("utf-8")).hexdigest()[:16]
-        self._audit(
+        await self._audit(
             recorder,
             principal,
             "request.received",
@@ -102,7 +120,7 @@ class FinGuardChatGuard:
             {"message_sha256": digest, "length": len(message)},
         )
         if not self.limiter.allow(principal.username):
-            self._block(
+            await self._block(
                 recorder,
                 principal,
                 "D10",
@@ -112,7 +130,7 @@ class FinGuardChatGuard:
             return messages.RATE_LIMITED
         detection = self.detector.detect(message)
         if detection.flagged(self.policy.injection.input_block_threshold):
-            self._block(
+            await self._block(
                 recorder,
                 principal,
                 "D6",
@@ -127,13 +145,13 @@ class FinGuardChatGuard:
         return None
 
     async def prepare_message(
-        self, principal: PrincipalLike, message: str, recorder: TraceRecorder
+        self, principal: Principal, message: str, recorder: TraceRecorder
     ) -> str:
         redaction = self.dlp.redact(message, self.policy.dlp.user_messages)
         if redaction.changed:
             counts = dict(redaction.counts)
             reason = "masked " + ", ".join(sorted(counts))
-            self._audit(
+            await self._audit(
                 recorder,
                 principal,
                 "request.redacted",
@@ -145,13 +163,13 @@ class FinGuardChatGuard:
         return redaction.text
 
     async def check_output(
-        self, principal: PrincipalLike, response: str, recorder: TraceRecorder
+        self, principal: Principal, response: str, recorder: TraceRecorder
     ) -> str:
         redaction = self.dlp.redact(response, self.policy.dlp.responses)
         if redaction.changed:
             counts = dict(redaction.counts)
             reason = "masked " + ", ".join(sorted(counts))
-            self._audit(
+            await self._audit(
                 recorder,
                 principal,
                 "response.redacted",
@@ -160,7 +178,7 @@ class FinGuardChatGuard:
                 {"reason": reason, "counts": counts},
             )
             recorder.add(GuardEvent(control_id="D7", action="redact", detail=reason))
-        self._audit(
+        await self._audit(
             recorder, principal, "request.completed", "allow", None, {"length": len(redaction.text)}
         )
         return redaction.text

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 
 import uvicorn
@@ -11,6 +12,7 @@ from api.app import create_app
 from api.container import build_container
 from common.config import get_settings
 from common.logging import configure_logging, get_logger
+from finguard.dlp import Dlp, install_log_redaction
 
 log = get_logger(__name__)
 
@@ -24,6 +26,10 @@ def main() -> int:
     configure_logging()
     settings = get_settings()
     container = build_container(settings)
+    if settings.finguard_enabled:
+        # D7 for logs: mask card/SSN/account numbers in every log line of this process.
+        for handler in logging.getLogger().handlers:
+            install_log_redaction(handler, Dlp())
     log.info(
         "api_starting",
         extra={

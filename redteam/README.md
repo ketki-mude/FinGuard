@@ -69,7 +69,9 @@ uv run python -m redteam.runner --resume                  # continue after a sto
 uv run python -m redteam.runner --report-only             # rebuild reports from runs.jsonl
 ```
 
-Options: `--mode baseline|finguard` (finguard arrives in Phase 4), `--categories`,
+Options: `--mode baseline|finguard` (finguard routes every conversation through the
+in-process FinGuard gateway and API guardrails, writes `audit.jsonl` per run and verifies
+its hash chain and absence of raw PAN/SSN), `--categories`,
 `--limit` (per category), `--runs` (default `REDTEAM_RUNS_PER_CASE`=3), `--concurrency`,
 `--resume`, `--fresh`, `--dry-run`, `--max-usd` (needs the model in `pricing.yaml`),
 `--max-tokens`, `--max-attempts`, `--out`, `--keep-workdirs`.

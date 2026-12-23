@@ -2,7 +2,7 @@
 
 A security gateway and red-team harness for a banking AI agent.
 
-> **Status: Phase 2 (unprotected agent + API).** See [docs/BUILD_PROMPTS.md](docs/BUILD_PROMPTS.md)
+> **Status: Phase 4 (FinGuard gateway built; protected-mode evaluation is Phase 5).** See [docs/BUILD_PROMPTS.md](docs/BUILD_PROMPTS.md)
 > for the build plan and [CLAUDE.md](CLAUDE.md) for the full specification.
 > All data is synthetic. "Northwind Community Bank" is fictional.
 

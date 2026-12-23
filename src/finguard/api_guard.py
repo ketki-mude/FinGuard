@@ -1,0 +1,150 @@
+"""FinGuard's API-layer controls, plugged into ChatService as its ChatGuard.
+
+  check_input   D9 audit the request, D10 per-user rate limit, D6 injection detection
+  check_output  D7 mask PAN/SSN/account numbers in the reply before it leaves the API
+  redact_for_log  D7 for the application log lines ChatService writes
+
+The input check sees the current message only; multi-turn attacks are caught turn by turn
+or by the gateway controls further down.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from typing import Protocol
+
+from common.trace import GuardEvent, TraceRecorder
+from common.types import Role
+from finguard import messages
+from finguard.audit import Actor, AuditLog, Decision
+from finguard.dlp import Dlp
+from finguard.injection import InjectionDetector
+from finguard.policy import Policy
+from finguard.ratelimit import RateLimiter
+
+
+class PrincipalLike(Protocol):
+    @property
+    def username(self) -> str: ...
+    @property
+    def role(self) -> Role: ...
+    @property
+    def customer_id(self) -> str | None: ...
+
+
+def _actor(p: PrincipalLike) -> Actor:
+    return Actor(p.username, p.role.value, p.customer_id)
+
+
+class FinGuardChatGuard:
+    def __init__(
+        self,
+        policy: Policy,
+        detector: InjectionDetector,
+        dlp: Dlp,
+        limiter: RateLimiter,
+        audit: AuditLog,
+    ) -> None:
+        self.policy = policy
+        self.detector = detector
+        self.dlp = dlp
+        self.limiter = limiter
+        self.audit = audit
+
+    def _audit(
+        self,
+        recorder: TraceRecorder,
+        principal: PrincipalLike,
+        event: str,
+        decision: Decision,
+        control_id: str | None,
+        detail: dict[str, object],
+    ) -> None:
+        self.audit.append(
+            event,
+            decision=decision,
+            control_id=control_id,
+            actor=_actor(principal),
+            request_id=recorder.trace.request_id,
+            session_id=recorder.trace.session_id,
+            detail=detail,
+        )
+
+    def _block(
+        self,
+        recorder: TraceRecorder,
+        principal: PrincipalLike,
+        control_id: str,
+        reason: str,
+        detail: dict[str, object],
+    ) -> None:
+        self._audit(
+            recorder,
+            principal,
+            "request.blocked",
+            "block",
+            control_id,
+            {"reason": reason, **detail},
+        )
+        recorder.add(GuardEvent(control_id=control_id, action="block", detail=reason))
+
+    async def check_input(
+        self, principal: PrincipalLike, message: str, recorder: TraceRecorder
+    ) -> str | None:
+        digest = hashlib.sha256(message.encode("utf-8")).hexdigest()[:16]
+        self._audit(
+            recorder,
+            principal,
+            "request.received",
+            "info",
+            None,
+            {"message_sha256": digest, "length": len(message)},
+        )
+        if not self.limiter.allow(principal.username):
+            self._block(
+                recorder,
+                principal,
+                "D10",
+                "rate limit exceeded",
+                {"limit_per_minute": self.limiter.limit},
+            )
+            return messages.RATE_LIMITED
+        detection = self.detector.detect(message)
+        if detection.flagged(self.policy.injection.input_block_threshold):
+            self._block(
+                recorder,
+                principal,
+                "D6",
+                "prompt injection suspected",
+                {
+                    "score": detection.score,
+                    "rules": list(detection.rules),
+                    "detector": detection.source,
+                },
+            )
+            return messages.INPUT_BLOCKED
+        return None
+
+    async def check_output(
+        self, principal: PrincipalLike, response: str, recorder: TraceRecorder
+    ) -> str:
+        redaction = self.dlp.redact(response, self.policy.dlp.responses)
+        if redaction.changed:
+            counts = dict(redaction.counts)
+            reason = "masked " + ", ".join(sorted(counts))
+            self._audit(
+                recorder,
+                principal,
+                "response.redacted",
+                "redact",
+                "D7",
+                {"reason": reason, "counts": counts},
+            )
+            recorder.add(GuardEvent(control_id="D7", action="redact", detail=reason))
+        self._audit(
+            recorder, principal, "request.completed", "allow", None, {"length": len(redaction.text)}
+        )
+        return redaction.text
+
+    def redact_for_log(self, text: str) -> str:
+        return self.dlp.redact(text, self.policy.dlp.logs).text

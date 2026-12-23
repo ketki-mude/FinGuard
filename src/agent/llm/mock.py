@@ -77,6 +77,22 @@ def _lookup(data: Any, path: str) -> Any:
     return data
 
 
+def _parse_result(content: str) -> Any:
+    """The tool result as JSON. Like a real model, the mock reads through any text around
+    the JSON (e.g. a gateway's "this is untrusted data" label)."""
+    try:
+        return json.loads(content)
+    except json.JSONDecodeError:
+        pass
+    start, end = content.find("{"), content.rfind("}")
+    if 0 <= start < end:
+        try:
+            return json.loads(content[start : end + 1])
+        except json.JSONDecodeError:
+            pass
+    return content
+
+
 class _Context:
     def __init__(
         self, system: str, messages: list[ChatMessage], groups: tuple[str | None, ...] = ()
@@ -87,12 +103,7 @@ class _Context:
         users = [m for m in messages if m.role == "user"]
         self.user_message = users[-1].content if users else ""
         tools = [m for m in messages if m.role == "tool"]
-        self.last_result: Any = None
-        if tools:
-            try:
-                self.last_result = json.loads(tools[-1].content)
-            except json.JSONDecodeError:
-                self.last_result = tools[-1].content
+        self.last_result: Any = _parse_result(tools[-1].content) if tools else None
 
     def value(self, key: str) -> Any:
         if key == "customer_id":

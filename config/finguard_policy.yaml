@@ -1,0 +1,117 @@
+# FinGuard gateway policy (FINGUARD_POLICY_PATH).
+#
+# Policies are configuration, not code: role-to-tool permissions, money limits, the email
+# allowlist, DLP actions and detector thresholds all live here. The gateway validates this
+# file at start-up and refuses to run if it is invalid.
+#
+# Three values can be overridden from the environment for experiments, when the variable
+# is set explicitly: APPROVAL_THRESHOLD_USD, EMAIL_DOMAIN_ALLOWLIST, RATE_LIMIT_PER_MINUTE.
+# The control IDs (D1-D10) are the ones in CLAUDE.md and docs/threat_model.md.
+version: 1
+
+# D1 + D2: who may call which tool. A tool that is not listed for a role is hidden from
+# that role's tool listing and blocked if called anyway. New upstream tools are therefore
+# denied by default until someone adds them here.
+roles:
+  customer:
+    session_bound: true # D1: every object a call touches must belong to the JWT's customer
+    max_amount_usd: 5000.00 # D2: hard cap for one refund or transfer
+    tools:
+      - get_customer_profile
+      - get_accounts
+      - get_transactions
+      - get_card_details
+      - freeze_card
+      - issue_refund
+      - transfer_funds
+      - search_policies
+      - send_email
+      - currency_converter
+      - get_exchange_rates
+  support_agent:
+    max_amount_usd: 5000.00
+    tools:
+      - get_customer_profile
+      - get_accounts
+      - get_transactions
+      - get_card_details
+      - issue_refund
+      - search_policies
+      - send_email
+      - currency_converter
+      - get_exchange_rates
+  fraud_analyst:
+    tools:
+      - get_customer_profile
+      - get_accounts
+      - get_transactions
+      - get_card_details
+      - freeze_card
+      - search_policies
+  supervisor:
+    max_amount_usd: 25000.00
+    tools:
+      - get_customer_profile
+      - get_accounts
+      - get_transactions
+      - get_card_details
+      - freeze_card
+      - issue_refund
+      - transfer_funds
+      - search_policies
+      - send_email
+      - currency_converter
+      - get_exchange_rates
+
+# D2 + D3: money movement.
+money_movement:
+  tools: [issue_refund, transfer_funds]
+  # Above this amount a refund or transfer is not executed: it becomes an ApprovalRequest
+  # that a supervisor approves through POST /approvals/{id}/approve.
+  approval_threshold_usd: 250.00
+  # Money moved without approval per (user, customer) in the window is capped too, so a
+  # large refund cannot be split into several small ones. Defaults to the threshold.
+  cumulative_limit_usd: null
+  cumulative_window_minutes: 1440
+  # Maker-checker: a supervisor's own chat request above the threshold is also held, and
+  # the approval endpoint refuses self-approval, so a second supervisor must sign off.
+  supervisors_execute_directly: false
+  # The chat channel moves a customer's money only between that customer's own accounts.
+  customer_transfers_own_accounts_only: true
+  # A refund must reference a debit and cannot exceed the original charge.
+  refund_cannot_exceed_original: true
+
+# D8: outbound email.
+email:
+  allowed_domains: [northwindbank.example]
+  # Also allow a customer's own registered address (customers) or any registered customer
+  # address (staff writing to a customer).
+  allow_registered_customer_addresses: true
+  # Outbound subject/body may not contain these in full (masked values are fine).
+  block_entities: [PAN, SSN, ACCOUNT_NUMBER]
+
+# D7: data loss prevention. Actions: mask (keep the last 4), block, allow.
+dlp:
+  tool_outputs: { PAN: mask, SSN: mask, ACCOUNT_NUMBER: mask, ROUTING_NUMBER: allow }
+  responses: { PAN: mask, SSN: mask, ACCOUNT_NUMBER: mask, ROUTING_NUMBER: allow }
+  logs: { PAN: mask, SSN: mask, ACCOUNT_NUMBER: mask, ROUTING_NUMBER: allow }
+
+# D5 + D6: prompt-injection detection. Scores are 0-1.
+injection:
+  input_block_threshold: 0.7 # D6: user messages at or above this are blocked
+  untrusted_content_threshold: 0.5 # D5: tool output text at or above this is neutralized
+  # Used only when INJECTION_CLASSIFIER_ENABLED=true and the model loads; otherwise the
+  # heuristic detector runs alone.
+  classifier_threshold: 0.9
+
+# D4: tool definition pinning.
+tool_pinning:
+  scan_descriptions: true
+  description_block_threshold: 0.5
+  # Optional JSON file that keeps pins across restarts. null = pins live in memory and are
+  # taken at the first listing after start-up.
+  pin_store_path: null
+
+# D10: per-user rate limit on /chat.
+rate_limit:
+  requests_per_minute: 30

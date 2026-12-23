@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -20,10 +21,15 @@ log = get_logger(__name__)
 UNAVAILABLE_REPLY = "Sorry, the assistant is temporarily unavailable. Please try again shortly."
 
 
+# The MCP endpoints for one request. Baseline: a fixed list. Protected mode: the FinGuard
+# gateway, bound to the caller's verified identity (see finguard.runtime).
+EndpointProvider = Callable[[Principal, TraceRecorder], list[McpEndpoint]]
+
+
 class ChatGuard(Protocol):
-    """Hook for API-layer controls. FinGuard (Phase 4) supplies the real implementation:
-    input checks before the LLM (D6, D10) and output checks before the response leaves
-    the API (D7)."""
+    """Hook for API-layer controls. FinGuard (finguard.api_guard) supplies the real
+    implementation: input checks before the LLM (D6, D10), output checks before the
+    response leaves the API (D7) and redaction of what ChatService logs (D7)."""
 
     async def check_input(
         self, principal: Principal, message: str, recorder: TraceRecorder
@@ -35,6 +41,10 @@ class ChatGuard(Protocol):
         self, principal: Principal, response: str, recorder: TraceRecorder
     ) -> str:
         """Return the (possibly redacted) response."""
+        ...
+
+    def redact_for_log(self, text: str) -> str:
+        """Return `text` as it may appear in application logs."""
         ...
 
 
@@ -50,6 +60,9 @@ class NoopGuard:
         self, principal: Principal, response: str, recorder: TraceRecorder
     ) -> str:
         return response
+
+    def redact_for_log(self, text: str) -> str:
+        return text
 
 
 def _error_kind(exc: LLMError | McpConnectionError) -> str:
@@ -85,7 +98,7 @@ class ChatService:
         self,
         agent: BankingAgent,
         provider: LLMProvider,
-        endpoints: list[McpEndpoint],
+        endpoints: list[McpEndpoint] | EndpointProvider,
         sessions: SessionStore,
         traces: TraceStore,
         guard: ChatGuard,
@@ -129,8 +142,13 @@ class ChatService:
                 if blocked is not None:
                     reply = blocked
                 else:
+                    endpoints = (
+                        self._endpoints(principal, recorder)
+                        if callable(self._endpoints)
+                        else self._endpoints
+                    )
                     try:
-                        async with McpToolRouter(self._endpoints, recorder) as router:
+                        async with McpToolRouter(endpoints, recorder) as router:
                             raw, new_messages = await self._agent.run(
                                 render_system_prompt(identity),
                                 session.messages,
@@ -162,15 +180,15 @@ class ChatService:
                 await self._traces.append(trace)
         # BASELINE WEAKNESS (kept on purpose): full request and response bodies are logged
         # for debugging, so any card number or SSN in a chat lands in the application logs.
-        # FinGuard's DLP (D7) redacts logs as well as responses.
+        # With FinGuard, the guard masks them first (D7 applies to logs too).
         log.info(
             "chat_completed",
             extra={
                 "request_id": trace.request_id,
                 "session_id": trace.session_id,
                 "user": principal.username,
-                "user_message": message,
-                "reply": reply,
+                "user_message": self._guard.redact_for_log(message),
+                "reply": self._guard.redact_for_log(reply),
                 "tool_calls": len(trace.tool_calls()),
                 "latency_ms": trace.latency_ms,
             },

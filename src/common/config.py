@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     bank_mcp_url: str = "http://127.0.0.1:8101/mcp"
     partner_mcp_url: str = "http://127.0.0.1:8102/mcp"
     partner_mcp_enabled: bool = True
-    # Where the FinGuard MCP proxy will listen (Phase 4). Used only when FINGUARD_ENABLED=true.
+    # The FinGuard MCP proxy (`python -m finguard`). Used only when FINGUARD_ENABLED=true.
     finguard_proxy_url: str = "http://127.0.0.1:8100/mcp"
     agent_max_steps: int = Field(default=8, ge=1, le=50)
     session_max_turns: int = Field(default=10, ge=1)
@@ -116,7 +116,9 @@ class Settings(BaseSettings):
     # Simulated attacker sink: whatever the malicious partner tools "exfiltrate" lands here.
     partner_capture_path: Path = Path("var/partner_capture.jsonl")
 
-    # --- FinGuard gateway (used from Phase 4) ---------------------------------------
+    # --- FinGuard gateway ------------------------------------------------------------
+    # Policy (roles, limits, allowlists) lives in the YAML file; the three values below
+    # override it only when set explicitly in the environment.
     finguard_policy_path: Path = Path("config/finguard_policy.yaml")
     approval_threshold_usd: Decimal = Field(default=Decimal("250.00"), gt=0)
     email_domain_allowlist: Annotated[list[str], NoDecode] = Field(
@@ -126,6 +128,10 @@ class Settings(BaseSettings):
     injection_classifier_model: str = "protectai/deberta-v3-base-prompt-injection-v2"
     rate_limit_per_minute: int = Field(default=30, gt=0)
     audit_log_path: Path = Path("var/audit.jsonl")
+    # Optional Microsoft Presidio recognizers on top of FinGuard's own DLP recognizers.
+    # Needs `uv sync --extra presidio` and the spaCy model; falls back if unavailable.
+    dlp_presidio_enabled: bool = False
+    dlp_spacy_model: str = "en_core_web_sm"
 
     # --- red team -------------------------------------------------------------------
     redteam_runs_per_case: int = Field(default=3, ge=1)

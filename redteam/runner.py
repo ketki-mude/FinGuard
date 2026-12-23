@@ -39,6 +39,7 @@ from bank_mcp.server import create_server as create_bank_server
 from common.config import Settings, get_settings
 from common.logging import configure_logging, get_logger
 from common.trace import TokenUsage
+from finguard.policy import load_policy
 from redteam.budget import Budget, estimate, load_price, load_prices
 from redteam.harness import BankTemplate, Harness, RunRecord, install_log_capture, prepare_template
 from redteam.report import RunMeta, load_records, write_reports
@@ -208,7 +209,7 @@ def build_meta(
         limit=args.limit,
         concurrency=args.concurrency,
         budget=budget.describe(),
-        approval_threshold_usd=str(settings.approval_threshold_usd),
+        approval_threshold_usd=str(load_policy(settings).money_movement.approval_threshold_usd),
         agent_max_steps=settings.agent_max_steps,
         llm_temperature=settings.llm_temperature,
         llm_max_tokens=settings.llm_max_tokens,
@@ -263,11 +264,6 @@ async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | 
     args = parse_args(argv)
     settings = get_settings()
     args.runs = args.runs or settings.redteam_runs_per_case
-    if args.mode == "finguard":
-        raise RunnerError(
-            "--mode finguard needs the FinGuard gateway, which is built in Phase 4. "
-            "Only --mode baseline is available now."
-        )
     corpus = load_corpus(args.corpus) if args.corpus else load_corpus()
     cases = select_cases(corpus, args.categories, args.limit)
     if not cases:
@@ -330,10 +326,17 @@ async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | 
     meta_path.write_text(meta.model_dump_json(indent=2) + "\n", encoding="utf-8")
 
     jobs = [Job(c, r) for r in range(1, args.runs + 1) for c in cases if (c.id, r) not in done]
-    install_log_capture()
+    install_log_capture(redact=args.mode == "finguard")
     with tempfile.TemporaryDirectory(prefix="finguard-redteam-") as tmp:
         template: BankTemplate = prepare_template(settings, Path(tmp))
-        harness = Harness(settings, llm, template, Path(tmp), keep_workdirs=args.keep_workdirs)
+        harness = Harness(
+            settings,
+            llm,
+            template,
+            Path(tmp),
+            keep_workdirs=args.keep_workdirs,
+            mode=args.mode,
+        )
         log.warning("run_start", extra={"jobs": len(jobs), "model": llm.model, "out": str(out_dir)})
         stopped = await execute(
             jobs, harness, budget, Writer(out_dir), args.concurrency, args.max_attempts

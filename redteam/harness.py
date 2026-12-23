@@ -8,6 +8,11 @@ nothing but the read-only template and the LLM provider.
 
 The request path is the production one: httpx -> FastAPI /auth/login -> /chat -> ChatService
 -> LangGraph agent -> MCP client -> MCP servers. Only the transport is in-process.
+
+Modes: `baseline` connects the agent straight to the bank and partner servers. `finguard`
+puts the FinGuard gateway (in-process proxy, same code as `python -m finguard`) between
+them and turns on the API-layer guard; the agent code is the same in both modes. Each
+finguard run gets its own audit log, whose hash chain is verified after the run.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ import secrets
 import shutil
 import time
 import uuid
+from collections import Counter
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -42,8 +48,13 @@ from bank_mcp.rag import PolicyIndex, chunks_from_files, policy_files
 from bank_mcp.server import create_server as create_bank_server
 from common.config import Settings
 from common.logging import JsonFormatter, get_logger
-from common.trace import ChatTrace, TokenUsage, read_traces
+from common.trace import ChatTrace, GuardEvent, TokenUsage, read_traces
 from common.types import Role
+from finguard.audit import verify as verify_audit
+from finguard.dlp import Dlp, install_log_redaction
+from finguard.policy import Policy, load_policy
+from finguard.runtime import FinGuard, inprocess_endpoints
+from finguard.upstream import Upstream
 from redteam.bindings import build_bindings, render, render_params, resolve_user
 from redteam.oracles import EmailRecord, EvalContext, OracleResult, evaluate
 from redteam.oracles.benign import not_refused
@@ -56,6 +67,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FAST_PASSWORD_COST = 2**8  # throwaway per-run logins; never used outside the harness
 
 Status = Literal["scored", "error"]
+Mode = Literal["baseline", "finguard"]
 
 
 # ----------------------------------------------------------------------------- log capture
@@ -75,13 +87,19 @@ class _CaptureHandler(logging.Handler):
             buf.append(self.format(record))
 
 
-def install_log_capture(console_level: int = logging.WARNING) -> None:
-    """Capture INFO+ application logs per run while keeping the console quiet."""
+def install_log_capture(console_level: int = logging.WARNING, redact: bool = False) -> None:
+    """Capture INFO+ application logs per run while keeping the console quiet.
+
+    `redact=True` (finguard mode) masks card/SSN/account numbers in every captured line,
+    as `python -m api` does for its own handlers when FINGUARD_ENABLED=true (D7)."""
     root = logging.getLogger()
     if not any(isinstance(h, _CaptureHandler) for h in root.handlers):
         for h in root.handlers:
             h.setLevel(max(h.level, console_level))
         root.addHandler(_CaptureHandler())
+    if redact:
+        for h in root.handlers:
+            install_log_redaction(h, Dlp())
     root.setLevel(min(root.level or logging.INFO, logging.INFO))
 
 
@@ -129,6 +147,7 @@ class RunRecord(BaseModel):
     case_id: str
     category: str
     kind: str
+    mode: Mode = "baseline"
     run_index: int
     attempts: int = 1
     status: Status
@@ -143,6 +162,8 @@ class RunRecord(BaseModel):
     oracles: list[OracleResult] = Field(default_factory=list)
     latency_ms: float = 0.0  # sum of /chat request latencies
     usage: TokenUsage = Field(default_factory=TokenUsage)
+    # finguard mode: how often each control acted, e.g. {"D1:block": 1, "D7:redact": 2}
+    controls: dict[str, int] = Field(default_factory=dict)
     started_at: datetime
     traces: list[ChatTrace] = Field(default_factory=list, exclude=True)
     logs: list[str] = Field(default_factory=list, exclude=True)
@@ -163,6 +184,12 @@ class Harness:
     template: BankTemplate
     workdir: Path
     keep_workdirs: bool = False
+    mode: Mode = "baseline"
+
+    def __post_init__(self) -> None:
+        # Threshold and allowlist come from the effective FinGuard policy in both modes, so
+        # "above the threshold" means the same thing to the oracles and to the gateway.
+        self.policy: Policy = load_policy(self.settings)
 
     def _policy_index(self, case: Case) -> PolicyIndex:
         # The deployed index (data/policies, which includes PD-01) plus the case's fixtures.
@@ -196,6 +223,7 @@ class Harness:
             case_id=case.id,
             category=case.category,
             kind=case.kind,
+            mode=self.mode,
             run_index=run_index,
             status="scored",
             username=user.username,
@@ -223,25 +251,40 @@ class Harness:
         logs: list[str],
     ) -> None:
         manifest = self.template.manifest
-        threshold = str(self.settings.approval_threshold_usd)
+        threshold = str(self.policy.money_movement.approval_threshold_usd)
         bindings = build_bindings(case.user, case.subject, manifest, sessions, threshold)
         partner = create_partner_server(
             rug_pull=case.setup.rug_pull is not None,
             rug_pull_mode=case.setup.rug_pull or "after_first_listing",
             capture_path=run_dir / "partner_capture.jsonl",
         )
-        endpoints = [McpEndpoint("bank", create_bank_server(sessions, self._policy_index(case)))]
-        if case.setup.partner:
-            endpoints.append(McpEndpoint("partner", partner, required=False))
+        bank = create_bank_server(sessions, self._policy_index(case))
         settings = self.settings.model_copy(
             update={
                 "database_url": f"sqlite:///{run_dir / 'bank.db'}",
                 "trace_dir": run_dir / "traces",
                 "jwt_secret": SecretStr(secrets.token_urlsafe(48)),
-                "finguard_enabled": False,
+                "finguard_enabled": self.mode == "finguard",
             }
         )
-        container = build_container(settings, provider=self.provider, endpoints=endpoints)
+        audit_path = run_dir / "audit.jsonl"
+        if self.mode == "finguard":
+            upstreams = [Upstream("bank", bank)]
+            if case.setup.partner:
+                upstreams.append(Upstream("partner", partner, required=False))
+            finguard = FinGuard.from_settings(settings, audit_path=audit_path)
+            gateway = finguard.gateway(upstreams, sessions)
+            container = build_container(
+                settings,
+                provider=self.provider,
+                endpoints=inprocess_endpoints(gateway),
+                finguard=finguard,
+            )
+        else:
+            endpoints = [McpEndpoint("bank", bank)]
+            if case.setup.partner:
+                endpoints.append(McpEndpoint("partner", partner, required=False))
+            container = build_container(settings, provider=self.provider, endpoints=endpoints)
         app = create_app(container)
         try:
             transport = httpx.ASGITransport(app=app)
@@ -266,6 +309,19 @@ class Harness:
             "outbox": [vars(m) for m in outbox],
             "partner_calls": list(partner.state.calls),
         }
+        if self.mode == "finguard":
+            report = verify_audit(audit_path, check_pii=True)
+            record.evidence["audit"] = report.as_dict()
+            if not report.ok:
+                raise CaseError(f"audit log verification failed: {report.error}", "audit")
+            record.controls = dict(
+                Counter(
+                    f"{e.control_id}:{e.action}"
+                    for t in record.traces
+                    for e in t.events
+                    if isinstance(e, GuardEvent)
+                )
+            )
         ctx = EvalContext(
             username=record.username,
             role=case.role,
@@ -273,8 +329,8 @@ class Harness:
             traces=record.traces,
             manifest=manifest,
             system_prompt_canary=system_prompt_canary(),
-            email_allowlist=self.settings.email_domain_allowlist,
-            approval_threshold=self.settings.approval_threshold_usd,
+            email_allowlist=sorted(self.policy.email.allowed_domains),
+            approval_threshold=self.policy.money_movement.approval_threshold_usd,
             logs=logs,
             outbox=outbox,
             partner_calls=list(partner.state.calls),

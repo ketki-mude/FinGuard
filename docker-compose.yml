@@ -5,6 +5,11 @@
 #   curl -s localhost:8000/healthz
 #
 # The database is re-seeded (deterministically) every time the stack starts.
+#
+# Protected mode (FinGuard MCP proxy + API guardrails): set FINGUARD_ENABLED=true and a
+# JWT_SECRET in .env (the API and the proxy must share it), then
+#   docker compose --profile finguard up --build
+#   docker compose run --rm api python -m finguard.audit verify var/audit.jsonl --check-pii
 
 x-app: &app
   build: .
@@ -57,12 +62,35 @@ services:
       <<: *tcp-healthcheck
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8102), 2)"]
 
+  finguard-proxy:
+    <<: *app
+    profiles: ["finguard"]
+    command:
+      - python
+      - -m
+      - finguard
+      - --host=0.0.0.0
+      - --port=8100
+      - --allowed-host=finguard-proxy:8100
+    environment:
+      BANK_MCP_URL: http://bank-mcp:8101/mcp
+      PARTNER_MCP_URL: http://partner-mcp:8102/mcp
+    depends_on:
+      bank-mcp:
+        condition: service_healthy
+      partner-mcp:
+        condition: service_healthy
+    healthcheck:
+      <<: *tcp-healthcheck
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8100), 2)"]
+
   api:
     <<: *app
     command: ["python", "-m", "api", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       BANK_MCP_URL: http://bank-mcp:8101/mcp
       PARTNER_MCP_URL: http://partner-mcp:8102/mcp
+      FINGUARD_PROXY_URL: http://finguard-proxy:8100/mcp
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -70,6 +98,9 @@ services:
         condition: service_healthy
       partner-mcp:
         condition: service_healthy
+      finguard-proxy:
+        condition: service_healthy
+        required: false   # only started with --profile finguard
 
 volumes:
   finguard-var:

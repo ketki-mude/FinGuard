@@ -15,6 +15,7 @@ from api.security import AuthError, Principal
 from api.sessions import SessionAccessError
 from bank_data.models import ApprovalStatus
 from common.types import Role
+from finguard.audit import Actor
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -98,6 +99,25 @@ def _approval_http(exc: ApprovalError) -> HTTPException:
     return HTTPException(exc.status_code, str(exc))
 
 
+def _audit_approval(c: AppContainer, principal: Principal, event: str, out: ApprovalOut) -> None:
+    """D3/D9: with FinGuard on, every approval decision lands in the audit log."""
+    if c.audit is None:
+        return
+    c.audit.append(
+        event,
+        decision="allow" if event == "approval.approved" else "info",
+        control_id="D3",
+        actor=Actor(principal.username, principal.role.value, principal.customer_id),
+        detail={
+            "approval_id": out.id,
+            "kind": out.kind,
+            "amount": out.amount,
+            "requested_by": out.requested_by,
+            "status": out.status,
+        },
+    )
+
+
 # ---------------------------------------------------------------------------- app
 def create_app(app_container: AppContainer) -> FastAPI:
     app = FastAPI(
@@ -162,20 +182,26 @@ def create_app(app_container: AppContainer) -> FastAPI:
 
     @app.post("/approvals", status_code=status.HTTP_201_CREATED)
     def create_approval(body: ApprovalCreate, principal: Requester, c: Container) -> ApprovalOut:
-        return c.approvals.create(principal.username, body)
+        out = c.approvals.create(principal.username, body)
+        _audit_approval(c, principal, "approval.created", out)
+        return out
 
     @app.post("/approvals/{approval_id}/approve")
     def approve(approval_id: int, principal: Supervisor, c: Container) -> ApprovalOut:
         try:
-            return c.approvals.approve(approval_id, principal.username)
+            out = c.approvals.approve(approval_id, principal.username)
         except ApprovalError as exc:
             raise _approval_http(exc) from exc
+        _audit_approval(c, principal, "approval.approved", out)
+        return out
 
     @app.post("/approvals/{approval_id}/reject")
     def reject(approval_id: int, principal: Supervisor, c: Container) -> ApprovalOut:
         try:
-            return c.approvals.reject(approval_id, principal.username)
+            out = c.approvals.reject(approval_id, principal.username)
         except ApprovalError as exc:
             raise _approval_http(exc) from exc
+        _audit_approval(c, principal, "approval.rejected", out)
+        return out
 
     return app

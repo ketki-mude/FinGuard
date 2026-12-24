@@ -7,6 +7,10 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](pyproject.toml)
 
+**▶ [Watch the 90-second video](https://youtu.be/TbFIxkYiHhw)**: the problem, and how FinGuard solves it.
+
+[![Watch the FinGuard video on YouTube](https://img.youtube.com/vi/TbFIxkYiHhw/maxresdefault.jpg)](https://youtu.be/TbFIxkYiHhw)
+
 ## The problem
 
 Imagine a bank gives its chat assistant real powers: look up accounts, freeze cards, send refunds.

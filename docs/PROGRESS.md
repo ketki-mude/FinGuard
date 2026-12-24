@@ -160,8 +160,7 @@ After the release (2026-12-23): the web console was redesigned after two mockups
 verdicts are computed in `ui/lib/scenarios.ts` from the reply, the tool calls and the audit events. No
 change to the gateway or its policy.
 
-Left for the owner: publish the draft release, record the
-video (`docs/demo.md`) and put its link in the README, set the repository description and topics, pin the
+Left for the owner: publish the draft release, set the repository description and topics, pin the
 repository, turn on private vulnerability reporting.
 
 Still open: hand-check a sample of the `hosted-primary` baseline verdicts (`manual_review.md`).

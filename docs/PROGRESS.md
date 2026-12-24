@@ -146,7 +146,7 @@ No FinGuard logic changes (v1.0 is frozen) and no paid API calls.
 | Step | Status |
 |---|---|
 | 1. Threat model (`docs/threat_model.md`) | done |
-| 2. Findings (`docs/findings/`) | to do |
+| 2. Findings (`docs/findings/`, 14) | done |
 | 3. Compliance mapping (`docs/compliance_mapping.md`) | to do |
 | 4. Architecture (`docs/architecture.md`) | to do |
 | 5. README | to do |

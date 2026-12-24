@@ -109,7 +109,10 @@ signing key, and only D12 makes that assumption true, so the two have to be depl
 
 - CWE-522: Insufficiently Protected Credentials
 - CWE-732: Incorrect Permission Assignment for Critical Resource
-- OWASP Top 10 for Agentic Applications: identity and privilege abuse
+- OWASP Top 10 for Agentic Applications: ASI03 Identity and Privilege Abuse
+- OWASP API Security Top 10: API8:2023 Security Misconfiguration
 - OWASP Docker Security Cheat Sheet: secrets, users and network isolation
-- PCI DSS v4.x: protecting cryptographic keys, least privilege and network segmentation
-  (section numbers to be added with `docs/compliance_mapping.md`, once verified)
+- PCI DSS v4.0.1: 7.2.5 (least privilege for application and system accounts), 2.2.6 (system
+  security parameters set to prevent misuse), 1.3.1 (restrict traffic into the CDE). The key
+  requirements in 3.6 and 3.7 cover keys that protect stored account data, so they apply to this
+  key by analogy only.

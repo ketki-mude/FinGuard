@@ -81,7 +81,8 @@ def build_container(
         create_schema(engine)
         db = make_session_factory(engine)
         tokens = TokenService.from_settings(settings)
-        backend = LocalBackend(UserStore(db), tokens, ApprovalService(db), audit)
+        approvals = ApprovalService(db, enforce_refund_limits=settings.finguard_enabled)
+        backend = LocalBackend(UserStore(db), tokens, approvals, audit)
     traces = TraceStore(settings.trace_dir)
     llm = provider or create_provider(settings)
     chat = ChatService(

@@ -98,7 +98,8 @@ class FinGuard:
 
     def gateway(self, upstreams: list[Upstream], sessions: SessionFactory) -> Gateway:
         """In-process setups: look things up in the database directly."""
-        return self.gateway_with(upstreams, SqlOwnershipStore(sessions), ApprovalService(sessions))
+        approvals = ApprovalService(sessions, enforce_refund_limits=True)
+        return self.gateway_with(upstreams, SqlOwnershipStore(sessions), approvals)
 
     def gateway_with(
         self, upstreams: list[Upstream], ownership: OwnershipStore, approvals: ApprovalSink

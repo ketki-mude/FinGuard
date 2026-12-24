@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from sqlalchemy import func, select
 
 from bank_data.db import SessionFactory
-from bank_data.models import Account, Card, Customer, Transaction
-from common.ownership import TransactionInfo
+from bank_data.models import Account, Card, Customer, Transaction, from_cents
+from bank_data.refunds import refund_state
+from common.ownership import RefundRequestInfo, TransactionInfo
 
 
 class SqlOwnershipStore:
@@ -38,9 +37,19 @@ class SqlOwnershipStore:
                 .join(Account, Account.id == Transaction.account_id)
                 .where(Transaction.id == transaction_id)
             ).first()
-        if row is None:
-            return None
-        return TransactionInfo(row[0], row[1], Decimal(row[2]) / 100)
+            if row is None:
+                return None
+            state = refund_state(s, transaction_id)
+        r = state.request
+        return TransactionInfo(
+            owner=row[0],
+            account_id=row[1],
+            amount=from_cents(row[2]),
+            refunded=from_cents(state.refunded_cents),
+            refund_request=None
+            if r is None
+            else RefundRequestInfo(r.id, r.requested_by, str(r.status), r.amount),
+        )
 
     def customer_email(self, customer_id: str) -> str | None:
         with self._sessions() as s:

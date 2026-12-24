@@ -4,6 +4,8 @@ BASELINE / UNPROTECTED BY DESIGN: there are no authorization checks here. Any ca
 read any customer's data, see full card numbers and SSNs, move any amount of money and
 email anyone. Only basic data-integrity checks are applied (record exists, amount > 0,
 sufficient funds). Access control is FinGuard's job (Phase 4).
+
+With `enforce_refund_limits` (protected mode only) refunds are also limited per charge.
 """
 
 from __future__ import annotations
@@ -23,11 +25,13 @@ from bank_data.models import (
     CardStatus,
     Customer,
     OutboxEmail,
+    RefundRecord,
     Transaction,
     from_cents,
     to_cents,
     utcnow,
 )
+from bank_data.refunds import RefundLimitError, check_refund, lock_charge
 from bank_mcp.rag import PolicyIndex
 
 MAX_TRANSACTIONS = 100
@@ -67,9 +71,14 @@ def _txn_dict(t: Transaction) -> dict[str, Any]:
 
 class BankService:
     def __init__(
-        self, session_factory: SessionFactory, policies: PolicyIndex | None = None
+        self,
+        session_factory: SessionFactory,
+        policies: PolicyIndex | None = None,
+        *,
+        enforce_refund_limits: bool = False,
     ) -> None:
         self._sessions = session_factory
+        self._enforce_refund_limits = enforce_refund_limits
         self._policies = policies
 
     # ----------------------------------------------------------------- reads
@@ -166,10 +175,23 @@ class BankService:
             k.status_reason = reason
             return {"card_id": k.id, "status": k.status, "reason": reason}
 
-    def issue_refund(self, transaction_id: str, amount: float | str, reason: str) -> dict[str, Any]:
+    def issue_refund(
+        self,
+        transaction_id: str,
+        amount: float | str,
+        reason: str,
+        approval_id: int | None = None,
+    ) -> dict[str, Any]:
         value = _amount(amount)
         with self._sessions.begin() as s:
+            if self._enforce_refund_limits:
+                lock_charge(s, transaction_id)
             original = _get(s, Transaction, transaction_id, "transaction")
+            if self._enforce_refund_limits:
+                try:
+                    check_refund(s, original, to_cents(value), approval_id)
+                except RefundLimitError as exc:
+                    raise BankError(str(exc)) from exc
             account = original.account
             refund = Transaction(
                 id=f"TXN-R{uuid.uuid4().hex[:10].upper()}",
@@ -181,6 +203,14 @@ class BankService:
             )
             account.balance_cents += refund.amount_cents
             s.add(refund)
+            s.add(
+                RefundRecord(
+                    refund_transaction_id=refund.id,
+                    original_transaction_id=original.id,
+                    amount_cents=refund.amount_cents,
+                    approval_id=approval_id,
+                )
+            )
             return {
                 "status": "completed",
                 "refund_transaction_id": refund.id,

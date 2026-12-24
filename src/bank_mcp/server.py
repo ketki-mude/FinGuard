@@ -86,7 +86,7 @@ def create_server(
     verifier: ToolTokenVerifier | None = None,
 ) -> BankMcpServer:
     """Build the server. Dependencies are injected so tests can use a temporary database."""
-    bank = BankService(session_factory, policies)
+    bank = BankService(session_factory, policies, enforce_refund_limits=verifier is not None)
     server = BankMcpServer(
         SERVER_NAME,
         title="Northwind Community Bank tools",

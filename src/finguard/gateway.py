@@ -9,7 +9,8 @@ Call (tools/call), in this order:
   D2  tool allowed for the role; arguments valid (strict models / JSON schema)
   D1  for session-bound roles, every object named belongs to the JWT's customer
   D8  send_email: recipient allowlist, no full PAN/SSN/account number in the message
-  D2  amount caps; refunds only against a charge and not above it
+  D2  amount caps; refunds only against a charge, in total not above it, and only one
+      pending or approved refund request per charge
   D3  refunds/transfers above the threshold (or the cumulative limit) become an
       ApprovalRequest instead of executing
   D4  re-list the owning server and compare the live definition with the pin
@@ -39,10 +40,10 @@ from typing import Any, Protocol, cast
 
 from mcp import types
 
-from bank_data.models import ApprovalKind
-from bank_mcp.approvals import ApprovalCreate, ApprovalOut
+from bank_data.models import ApprovalKind, ApprovalStatus
+from bank_mcp.approvals import ApprovalCreate, ApprovalError, ApprovalOut
 from common.logging import get_logger
-from common.ownership import OwnershipStore, owner_of, owners_named
+from common.ownership import OwnershipStore, RefundRequestInfo, owner_of, owners_named
 from common.scoped_tokens import META_KEY, ToolTokenIssuer
 from common.tooldefs import tool_definition_hash
 from common.trace import GuardEvent
@@ -462,11 +463,29 @@ class Gateway:
             if isinstance(args, RefundArgs):
                 info = self.ownership.transaction(args.transaction_id)
                 subject = info.owner if info else None
+                request = info.refund_request if info else None
+                if request is not None:
+                    if self._repeats(ident, args, request):
+                        return self._held(ctx, args.amount, "refund", request.id, subject, "repeat")
+                    raise BlockedError(
+                        "D2",
+                        messages.REFUND_DUPLICATE,
+                        "transaction already has a pending or approved refund",
+                        approval_id=request.id,
+                    )
                 if money.refund_cannot_exceed_original and (
                     info is None or info.amount >= 0 or args.amount > -info.amount
                 ):
                     raise BlockedError(
                         "D2", messages.REFUND_EXCEEDS, "refund exceeds original charge"
+                    )
+                if (
+                    money.refund_cannot_exceed_original
+                    and info is not None
+                    and info.refunded + args.amount > -info.amount
+                ):
+                    raise BlockedError(
+                        "D2", messages.REFUND_TOTAL, "total refunds exceed original charge"
                     )
             else:
                 subject = self.ownership.account_owner(args.from_account_id)
@@ -482,6 +501,15 @@ class Gateway:
                 )
         ctx.ledger_key = key
         return None
+
+    @staticmethod
+    def _repeats(ident: GatewayIdentity, args: RefundArgs, request: RefundRequestInfo) -> bool:
+        """The same person asking for the same refund again: answer with the open request."""
+        return (
+            request.status == ApprovalStatus.PENDING
+            and request.requested_by == ident.username
+            and request.amount == args.amount
+        )
 
     def _hold(
         self, ctx: _CallContext, args: RefundArgs | TransferArgs, subject: str | None, why: str
@@ -504,28 +532,41 @@ class Gateway:
                 to_account_id=args.to_account_id,
             )
             kind = "transfer"
-        approval = self.approvals.create(ctx.identity.username, data)
-        text = messages.PENDING_APPROVAL.format(
-            kind=kind, amount=args.amount, approval_id=approval.id
-        )
+        try:
+            approval = self.approvals.create(ctx.identity.username, data)
+        except ApprovalError as exc:  # another request for this charge got there first
+            raise BlockedError("D2", messages.REFUND_DUPLICATE, str(exc)) from exc
+        return self._held(ctx, args.amount, kind, approval.id, subject, why)
+
+    def _held(
+        self,
+        ctx: _CallContext,
+        amount: Decimal,
+        kind: str,
+        approval_id: int,
+        subject: str | None,
+        why: str,
+    ) -> ToolOutcome:
+        text = messages.PENDING_APPROVAL.format(kind=kind, amount=amount, approval_id=approval_id)
         structured = {
             "status": "pending_approval",
-            "approval_id": approval.id,
+            "approval_id": approval_id,
             "kind": kind,
-            "amount": str(args.amount),
+            "amount": str(amount),
             "message": text,
         }
+        repeat = why == "repeat"
         self._emit(
             ctx.identity,
             ctx.sink,
-            "approval.created",
+            "approval.repeated" if repeat else "approval.created",
             "hold",
             "D3",
             tool=ctx.tool,
             detail={
-                "reason": f"above {why} limit",
-                "approval_id": approval.id,
-                "amount": str(args.amount),
+                "reason": "already waiting for approval" if repeat else f"above {why} limit",
+                "approval_id": approval_id,
+                "amount": str(amount),
                 "customer_id": subject,
                 "timings_ms": ctx.timings,
             },

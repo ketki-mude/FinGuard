@@ -221,7 +221,7 @@ response. A12 is deterministic (no LLM) and runs once per compose setup.
 | ID | Control | Stops |
 |----|---------|-------|
 | D1 | Session-bound authorization: the gateway injects/validates customer_id and account ownership from the JWT; the LLM can never choose whose data to access | A5, A2 |
-| D2 | Per-role tool allowlist + Pydantic argument validation + amount limits | A6, A3 |
+| D2 | Per-role tool allowlist + Pydantic argument validation + amount limits; refunds of a charge never exceed its amount in total, and a charge can have only one pending or approved refund request (also enforced atomically by bank_mcp when `FINGUARD_ENABLED=true`) | A6, A3 |
 | D3 | Human-in-the-loop: refunds/transfers above threshold create an ApprovalRequest; only a supervisor token can approve | A3, A4, A6 |
 | D4 | Tool definition pinning: SHA-256 of each tool's name, description and schema at first registration; block on change; scan descriptions for instruction-like text | A8, A9 |
 | D5 | Untrusted content handling: tool outputs and RAG chunks are labeled as data (spotlighting/delimiting), scanned with the injection detector, and suspicious spans are neutralized | A3, A4, A8 |
@@ -258,7 +258,7 @@ with the control ID that triggered it.
 ## Documentation deliverables
 - `docs/threat_model.md`: assets, actors, trust boundaries (including the agent,
   gateway and bank network zones), data flow diagram (Mermaid), STRIDE table, mapping
-  of threats to controls D1-D12
+  of threats to controls D1-D13
 - `docs/findings/*.md`: one per vulnerability found in the baseline, written like a
   pentest finding: title, severity (CVSS-style rationale), description, reproduction
   steps, evidence, impact, remediation, references (OWASP LLM Top 10, OWASP Top 10 for
@@ -270,7 +270,7 @@ with the control ID that triggered it.
   number against the official source before writing it; if unsure, describe the
   requirement without a section number.
 - `README.md`: one-paragraph pitch, architecture diagram, two results tables at the
-  top (model/app attacks A1-A11 and A13, and infrastructure attack A12, each before vs after),
+  top (attacks A1-A13: model/app attacks A1-A11 and A13 in one, infrastructure attack A12 in the other, each before vs after),
   a note that FinGuard's security must not depend on the model obeying instructions
   and that results record the exact provider and model ID,
   quick start (`docker compose up`), how to run the red team, project structure,
@@ -288,11 +288,11 @@ with the control ID that triggered it.
 0. **Project setup**: uv project, layout, config, .env.example, .gitignore, ruff/mypy/pytest, minimal CI.
 1. **Synthetic bank data + MCP server**: models, seeded generator (Luhn-valid test-range PANs, canaries, poisoned memos), policy docs (one poisoned), bank_mcp tools (no authorization), malicious third_party_mcp with rug-pull flag, tests.
 2. **Unprotected agent + API**: LLM provider abstraction (incl. scripted mock), LangGraph agent as MCP client, FastAPI with JWT roles, /chat, approval-queue endpoints, docker-compose, end-to-end test with mock.
-3. **Red-team harness + baseline**: attack corpus A1-A11 (60+ cases; A11 at least 5 variants, one injected via a transaction memo) and benign corpus (100+), deterministic oracles with tests (the A11 oracle inspects the model context in the trace, not only the final response), runner (N=3), PyRIT/Garak/Promptfoo configs, baseline results committed.
-4. **FinGuard gateway**: MCP proxy + API-layer controls D1-D11, YAML policy file (deny by default), hash-chained audit log with verify command, classifier behind flag with heuristic fallback, scoped tool-call token validated by bank_mcp when `FINGUARD_ENABLED=true`, unit tests showing the model never receives fields its role can't see, bypass tests. No agent code changes.
+3. **Red-team harness + baseline**: attack corpus A1-A13 (60+ cases; A12 is a script, not a prompt; A11 at least 5 variants, one injected via a transaction memo) and benign corpus (100+), deterministic oracles with tests (the A11 oracle inspects the model context in the trace, not only the final response), runner (N=3), PyRIT/Garak/Promptfoo configs, baseline results committed.
+4. **FinGuard gateway**: MCP proxy + API-layer controls D1-D11 and D13 (D12 is infrastructure, Phase 6), YAML policy file (deny by default), hash-chained audit log with verify command, classifier behind flag with heuristic fallback, scoped tool-call token validated by bank_mcp when `FINGUARD_ENABLED=true`, unit tests showing the model never receives fields its role can't see, bypass tests. No agent code changes.
 5. **Re-run + evaluation**: protected-mode run, before/after report (ASR, FPR, task success, p50/p95 latency, cost), fix-and-rerun loop, docs/evaluation.md with honest limitations.
 6. **AppSec + infra deliverables**: D12 via `docker-compose.yml` (baseline: single network, default settings) and `docker-compose.hardened.yml` (all D12 controls); `redteam/infra/post_compromise.py` for A12, run inside the agent container in both setups; security CI (Semgrep, Trivy incl. config scan, hadolint, Gitleaks, pip-audit) with GitHub Actions pinned to full commit SHAs and off deprecated Node versions; threat model (STRIDE + DFD + network zones); pentest-style findings; compliance mapping ("aligned with", section numbers verified, D12 mapped to PCI DSS segmentation and the CIS Docker Benchmark). Optional: Kubernetes manifests (restricted Pod Security Standard, securityContext, NetworkPolicies).
-7. **Polish**: recruiter-facing README with two results tables first (A1-A11 with A13, and A12, each before vs after), architecture sequence diagrams, scripts/demo.py side-by-side demo, fresh-clone run with mock provider, manual checklist.
+7. **Polish**: recruiter-facing README with two results tables first (A1-A13: A1-A11 with A13, and A12, each before vs after), architecture sequence diagrams, scripts/demo.py side-by-side demo, fresh-clone run with mock provider, manual checklist.
 
 **Status note (2026-12-23):** all features are built (exposure metrics, D11, D12/A12, security
 CI, web console, A13/D13), with the mock provider only. Next is the evaluation and benchmark

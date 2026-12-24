@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -85,7 +84,7 @@ class BankClient:
         data = self._call("transaction", {"value": transaction_id})
         if data is None:
             return None
-        return TransactionInfo(data["owner"], data["account_id"], Decimal(data["amount"]))
+        return TransactionInfo.from_json(data)
 
     # --------------------------------------------------------------- approvals (D3)
     def create(self, requested_by: str, data: ApprovalCreate) -> ApprovalOut:

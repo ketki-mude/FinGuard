@@ -52,7 +52,7 @@ def _operations(sessions: SessionFactory) -> dict[str, Operation]:
     users, owners, approvals = (
         UserStore(sessions),
         SqlOwnershipStore(sessions),
-        ApprovalService(sessions),
+        ApprovalService(sessions, enforce_refund_limits=True),
     )
 
     def authenticate(_: ToolGrant, body: dict[str, Any]) -> Any:
@@ -68,7 +68,7 @@ def _operations(sessions: SessionFactory) -> dict[str, Operation]:
         info = owners.transaction(str(body["value"]))
         if info is None:
             return None
-        return {"owner": info.owner, "account_id": info.account_id, "amount": str(info.amount)}
+        return info.to_json()
 
     def lookup(fn: Callable[[str], Any]) -> Operation:
         return lambda _, body: fn(str(body["value"]))

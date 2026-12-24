@@ -31,6 +31,7 @@ from tests.conftest import REPO_ROOT, SeededBank
 from third_party_mcp.server import PartnerServer
 from third_party_mcp.server import create_server as create_partner_server
 
+KEY = Ed25519PrivateKey.generate()
 POLICY_FILE = REPO_ROOT / "config" / "finguard_policy.yaml"
 
 
@@ -110,7 +111,7 @@ def make_rig(
             Upstream("partner", partner_server, required=False),
         ],
         ownership=SqlOwnershipStore(bank.sessions),
-        approvals=ApprovalService(bank.sessions),
+        approvals=ApprovalService(bank.sessions, enforce_refund_limits=True),
         audit=AuditLog(audit_path),
         detector=LayeredDetector(HeuristicDetector()),
         dlp=Dlp(),

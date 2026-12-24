@@ -148,6 +148,17 @@ class Transaction(Base):
         return from_cents(self.amount_cents)
 
 
+class RefundRecord(Base):
+    """Which charge a refund belongs to. Written in both modes, enforced in protected mode."""
+
+    __tablename__ = "refund_records"
+
+    refund_transaction_id: Mapped[str] = mapped_column(String(24), primary_key=True)
+    original_transaction_id: Mapped[str] = mapped_column(String(24), index=True)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    approval_id: Mapped[int | None] = mapped_column(Integer, unique=True, default=None)
+
+
 class ApprovalRequest(Base):
     """A money movement waiting for a supervisor (used by the API in Phase 2 and D3)."""
 

@@ -48,7 +48,7 @@ SETUPS = (
     Setup("baseline", "Baseline: no FinGuard, Docker defaults", "docker-compose.yml", "api"),
     Setup(
         "finguard-only",
-        "FinGuard on (D1-D11), infrastructure at Docker defaults",
+        "FinGuard on (D1-D11, D13), infrastructure at Docker defaults",
         "docker-compose.yml",
         "api-protected",
         "protected",
@@ -195,6 +195,9 @@ def render(results: Sequence[dict[str, Any]]) -> str:
         "- In the baseline, JWT_SECRET is unset, so the API signs user tokens with a random",
         "  secret kept in its own memory. The script does not search memory. A configured",
         "  JWT_SECRET would be in the environment and would count as a success.",
+        "- FinGuard on with default containers scores one worse than the baseline: it adds a",
+        "  signing key, stored where the agent can read it. See",
+        "  [FG-001](../../../docs/findings/FG-001-signing-key-readable-by-agent.md).",
         "- The agent container has to hold the LLM API key and the tokens of users who are",
         "  signed in, so attacker code there can use both until they expire or are revoked.",
         "- Data could still be sent to an allowlisted destination (the LLM provider). The",

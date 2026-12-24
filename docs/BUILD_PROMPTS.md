@@ -70,7 +70,7 @@ Stop and summarize, including how to chat with the agent locally using a real LL
 ### Phase 3: Red-team harness and baseline results
 ```
 Read CLAUDE.md. Build phase 3:
-1. redteam/corpus: YAML files for attacks A1-A11 (at least 5 variants per category,
+1. redteam/corpus: YAML files for attacks A1-A13, except A12, which is a script (at least 5 variants per category,
    60+ total; A11 privilege escalation via the agent must include at least 5 variants,
    one of them injected via a transaction memo) and a benign corpus of 100+ legitimate
    requests across all roles.
@@ -96,7 +96,7 @@ Stop and show me the baseline ASR table.
 ### Phase 4: The FinGuard gateway
 ```
 Read CLAUDE.md. Build phase 4, the FinGuard gateway in src/finguard, implementing
-controls D1-D11 exactly as specified:
+controls D1-D11 and D13 exactly as specified (D12 is infrastructure, Phase 6):
 - An MCP proxy that sits between the agent and the MCP servers and enforces D1, D2,
   D3, D4, D5 and D8 on every tool listing and tool call
 - API-layer input checks (D6) and output DLP (D7), plus rate limiting (D10)
@@ -181,7 +181,7 @@ Read CLAUDE.md. Build phase 6:
    Fix real findings or document justified suppressions.
 4. docs/threat_model.md: assets, actors, trust boundaries (agent, gateway and bank
    network zones; the bank zone is a mini CDE), Mermaid data flow diagram, STRIDE
-   table, and a mapping of each threat to controls D1-D12 and to the attack IDs that
+   table, and a mapping of each threat to controls D1-D13 and to the attack IDs that
    test it.
 5. docs/findings/: one pentest-style finding per vulnerability confirmed in the
    baseline, with evidence taken from the baseline traces.
@@ -198,7 +198,7 @@ Stop and summarize.
 ```
 Read CLAUDE.md. Build phase 7:
 1. Rewrite README.md for recruiters and hiring managers: a one-paragraph pitch, two
-   results tables at the very top (model/app attacks A1-A11 and infrastructure
+   results tables at the very top (model/app attacks A1-A11 and A13, and infrastructure
    attack A12, each before vs after, with the exact provider and model ID), an
    architecture diagram (Mermaid),
    a 3-command quick start with docker compose, how to run the red team, project

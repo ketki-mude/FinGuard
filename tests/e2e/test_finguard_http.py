@@ -173,6 +173,12 @@ async def test_large_refund_is_approved_through_finguard(
     assert done.status_code == 200 and done.json()["status"] == "executed"
     again = await http.post(f"/approvals/{approval}/approve", headers=sup)
     assert again.status_code == 409
+    # A new request for the same charge is refused in every service, not only in the chat.
+    body = {"kind": "refund", "amount": str(amount), "transaction_id": txn}
+    repeat = await http.post("/approvals", json=body, headers=support)
+    assert repeat.status_code == 409
+    data = await chat(http, await login(http, "cus-1005"), f"Please refund ${amount} on {txn}")
+    assert data["response"] == "Status: None, approval None."  # an error, not a new request
     assert "approval.approved" in stack.audit_path.read_text()
 
 

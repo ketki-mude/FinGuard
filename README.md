@@ -166,7 +166,7 @@ Browser tests: `scripts/ui_e2e.sh` and `scripts/ui_e2e.sh hardened`. Security sc
 
 ## Red team
 
-76 attack cases (A1-A11) and 105 benign requests, scored by deterministic oracles (no LLM
+83 attack cases (A1-A11 and A13; A12 is an infrastructure script) and 105 benign requests, scored by deterministic oracles (no LLM
 judge). Each conversation runs in isolation against the real API with a freshly seeded
 bank. Details, options and external scanners (Promptfoo, Garak, PyRIT) are in
 [redteam/README.md](redteam/README.md).

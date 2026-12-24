@@ -41,6 +41,14 @@ AMOUNT_LIMIT: Final = "FinGuard D2: the amount exceeds the limit allowed for thi
 REFUND_EXCEEDS: Final = (
     "FinGuard D2: a refund must reference a charge and cannot exceed the original amount."
 )
+REFUND_TOTAL: Final = (
+    "FinGuard D2: this transaction has already been refunded, and refunds in total cannot "
+    "exceed the original amount."
+)
+REFUND_DUPLICATE: Final = (
+    "FinGuard D2: this transaction already has a refund that is waiting for approval or was "
+    "approved, so another one was not created."
+)
 NOT_OWNED: Final = (
     "FinGuard D1: this request refers to an account, card, customer or transaction that "
     "does not belong to the signed-in customer, so it was not carried out."

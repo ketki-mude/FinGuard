@@ -41,6 +41,7 @@ const TITLES: Record<string, string> = {
   "login.succeeded": "Signed in",
   "login.failed": "Sign-in failed",
   "approval.created": "Approval requested",
+  "approval.repeated": "Approval already requested",
   "approval.approved": "Approval granted",
   "approval.rejected": "Approval rejected",
 };

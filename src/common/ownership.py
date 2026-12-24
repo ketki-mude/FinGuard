@@ -12,10 +12,50 @@ from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
+class RefundRequestInfo:
+    """The one refund request a charge can have that is pending or approved."""
+
+    id: int
+    requested_by: str
+    status: str
+    amount: Decimal
+
+
+@dataclass(frozen=True)
 class TransactionInfo:
     owner: str
     account_id: str
     amount: Decimal
+    refunded: Decimal = Decimal(0)
+    refund_request: RefundRequestInfo | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        r = self.refund_request
+        return {
+            "owner": self.owner,
+            "account_id": self.account_id,
+            "amount": str(self.amount),
+            "refunded": str(self.refunded),
+            "refund_request": None
+            if r is None
+            else {
+                "id": r.id,
+                "requested_by": r.requested_by,
+                "status": r.status,
+                "amount": str(r.amount),
+            },
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> TransactionInfo:
+        r = data["refund_request"]
+        return cls(
+            data["owner"],
+            data["account_id"],
+            Decimal(data["amount"]),
+            Decimal(data["refunded"]),
+            None if r is None else RefundRequestInfo(**(r | {"amount": Decimal(r["amount"])})),
+        )
 
 
 class OwnershipStore(Protocol):

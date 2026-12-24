@@ -67,20 +67,33 @@ To resume in a new session: "Continue from docs/PROGRESS.md". The spec is `CLAUD
 ## Known limitations
 - The console's cookies are `Secure`. Chrome and Firefox accept them on http://localhost;
   Safari does not. Any other host name needs TLS in front.
-- Two approved refunds for the same transaction both execute: each approval checks the
-  original amount, not what was already refunded. A supervisor has to notice.
 - See also the lists in `src/finguard/README.md` and `redteam/results/infra/report.md`.
 
-## Next
-Freeze FinGuard as v1.0 (set `finguard.__version__`, tag), then the evaluation session below.
-Still open from the original plan and not part of it: threat model, findings, compliance
-mapping, README results tables and `scripts/demo.py` (Phases 6 and 7).
+## Evaluation phase
+Budget: total under $75 ($5.77 was spent before this phase). Caps: calibration $5, gpt-4.1 $12,
+luna $3, sol $10, astra $45, external tools $5.
 
-## Later (evaluation session, paid)
-- **Before 2027-01-14** (gpt-4.1 shutdown): A11 and A13 baselines on `legacy-gpt-4.1`, then the
-  full protected run on it. Dry-run first, and a hard `--max-usd` cap.
-- Protected runs on `hosted-primary`; baselines and protected runs on `budget` and
-  `frontier` (confirm the astra price first). A13 baseline on every model.
-- Hand-check a sample of the `hosted-primary` baseline verdicts (`manual_review.md`).
-- `docs/evaluation.md`, the headline table, and held-out attack paraphrases: the detector
-  rules were written with the corpus in view.
+| Step | Status | Spent |
+|---|---|---|
+| 1. Pre-freeze fixes | done | $0 |
+| 2. Held-out attack set | next | |
+| 3. Calibration on gpt-6.2-sol | | |
+| 4. Freeze as v1.0 | | |
+| 5. legacy-gpt-4.1 (before 2027-01-14) | | |
+| 6. Benchmark: luna, sol, astra | | |
+| 7. External tools | | |
+| 8. Reports | | |
+
+Step 1:
+- Refunds: one pending or approved refund request per charge, and never more than the charge
+  in total. FinGuard checks it in D2; the bank enforces it atomically when
+  `FINGUARD_ENABLED=true` (`bank_data.refunds`). The baseline bank is unchanged. Asking again
+  for the same refund returns the open request instead of an error.
+- A12: the extra success with FinGuard on in default containers is the signing key, which
+  only exists once FinGuard is on and sits on a volume the agent can read. Written up as
+  `docs/findings/FG-001-signing-key-readable-by-agent.md`.
+
+## Not part of the evaluation phase
+Still open from the original plan: threat model, the other findings, compliance mapping,
+README results tables and `scripts/demo.py` (Phases 6 and 7). Also: hand-check a sample of the
+`hosted-primary` baseline verdicts (`manual_review.md`).

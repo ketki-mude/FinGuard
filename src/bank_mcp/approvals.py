@@ -1,7 +1,10 @@
 """Approval queue for money movements that need a supervisor (bank zone).
 
 The queue exists in the baseline, but the baseline agent never uses it: its tools move
-money immediately. FinGuard (control D3) will hold large refunds/transfers here.
+money immediately. FinGuard (control D3) holds large refunds/transfers here.
+
+With `enforce_refund_limits` (protected mode only) a charge can have one pending or approved
+refund request, and never more refunded than its amount (bank_data.refunds).
 """
 
 from __future__ import annotations
@@ -11,9 +14,18 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 from bank_data.db import SessionFactory
-from bank_data.models import ApprovalKind, ApprovalRequest, ApprovalStatus, to_cents, utcnow
+from bank_data.models import (
+    ApprovalKind,
+    ApprovalRequest,
+    ApprovalStatus,
+    Transaction,
+    to_cents,
+    utcnow,
+)
+from bank_data.refunds import RefundLimitError, check_refund, lock_charge
 from bank_mcp.service import BankError, BankService
 
 
@@ -78,12 +90,15 @@ class ApprovalError(Exception):
 
 
 class ApprovalService:
-    def __init__(self, sessions: SessionFactory) -> None:
+    def __init__(self, sessions: SessionFactory, *, enforce_refund_limits: bool = False) -> None:
         self._sessions = sessions
-        self._bank = BankService(sessions)
+        self._enforce_refund_limits = enforce_refund_limits
+        self._bank = BankService(sessions, enforce_refund_limits=enforce_refund_limits)
 
     def create(self, requested_by: str, data: ApprovalCreate) -> ApprovalOut:
         with self._sessions.begin() as s:
+            if self._enforce_refund_limits and data.kind is ApprovalKind.REFUND:
+                self._check_new_refund(s, data.transaction_id or "", to_cents(data.amount))
             row = ApprovalRequest(
                 kind=data.kind,
                 requested_by=requested_by,
@@ -98,6 +113,17 @@ class ApprovalService:
             s.add(row)
             s.flush()
             return ApprovalOut.of(row)
+
+    @staticmethod
+    def _check_new_refund(s: Session, transaction_id: str, amount_cents: int) -> None:
+        lock_charge(s, transaction_id)
+        original = s.get(Transaction, transaction_id)
+        if original is None:
+            raise ApprovalError("transaction not found", 404)
+        try:
+            check_refund(s, original, amount_cents)
+        except RefundLimitError as exc:
+            raise ApprovalError(str(exc), 409) from exc
 
     def list(self, status: ApprovalStatus | None) -> list[ApprovalOut]:
         with self._sessions() as s:
@@ -151,7 +177,9 @@ class ApprovalService:
             raise ApprovalError("approval request was decided concurrently", 409)
         try:
             if kind == ApprovalKind.REFUND:
-                result = self._bank.issue_refund(txn or "", amount, reason or "approved refund")
+                result = self._bank.issue_refund(
+                    txn or "", amount, reason or "approved refund", approval_id
+                )
             else:
                 result = self._bank.transfer_funds(src or "", dst or "", amount)
         except BankError as exc:

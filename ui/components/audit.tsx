@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { call, message } from "@/lib/client";
-import { CONTROLS, intervened, title } from "@/lib/events";
+import { CONTROLS, describe, intervened } from "@/lib/events";
 import type { AuditEvent, VerifyReport } from "@/lib/types";
 
 import { EventBadge } from "./event-badge";
-import { useSession } from "./session";
+import { PageHead, useSession } from "./session";
 
 export function Audit() {
   const { role } = useSession();
@@ -46,16 +46,10 @@ export function Audit() {
   const shown = (events ?? []).filter((e) => (!only || intervened(e)) && (!control || e.control_id === control)).toReversed();
   return (
     <main className="page">
-      <div className="page-head">
-        <div>
-          <h1>Audit log</h1>
-          <p className="muted">{supervisor ? "The latest 500 events of all users. Each record contains the hash of the one before it." : "Events from your own requests. A supervisor sees all users and can verify the log."}</p>
-        </div>
-        <div className="row">
-          <button type="button" className="btn" onClick={() => void load()}>Refresh</button>
-          {supervisor && <button type="button" className="btn primary" disabled={checking} onClick={() => void verify()}>{checking ? "Verifying…" : "Verify integrity"}</button>}
-        </div>
-      </div>
+      <PageHead
+        title="Audit log"
+        about={supervisor ? "The latest 500 events of all users. Each record contains the hash of the one before it." : "Events from your own requests. A supervisor sees all users and can verify the log."}
+      />
       {error && <div className="notice bad" role="alert">{error}</div>}
       {report && (
         <div className={`notice ${report.ok ? "good" : "bad"}`} role="status" data-testid="verify">
@@ -68,7 +62,7 @@ export function Audit() {
           </div>
         </div>
       )}
-      <div className="row">
+      <div className="tools">
         <div className="seg" role="group" aria-label="Filter">
           <button type="button" aria-pressed={!only} onClick={() => setOnly(false)}>All events</button>
           <button type="button" aria-pressed={only} onClick={() => setOnly(true)}>Interventions</button>
@@ -79,6 +73,9 @@ export function Audit() {
             {Object.entries(CONTROLS).map(([id, name]) => <option key={id} value={id}>{id} {name}</option>)}
           </select>
         </label>
+        <span className="spacer" />
+        <button type="button" className="btn" onClick={() => void load()}>Refresh</button>
+        {supervisor && <button type="button" className="btn primary" disabled={checking} onClick={() => void verify()}>{checking ? "Verifying…" : "Verify integrity"}</button>}
       </div>
       <div className="card table-wrap">
         {events === null ? <div className="empty">Loading…</div> : shown.length === 0 ? <div className="empty"><strong>No matching events</strong></div> : (
@@ -88,8 +85,8 @@ export function Audit() {
               {shown.map((e) => (
                 <tr key={e.seq}>
                   <td className="num muted">{e.seq}</td>
-                  <td className="muted">{new Date(e.ts).toLocaleString()}</td>
-                  <td>{title(e)}<div className="muted mono">{e.event}</div></td>
+                  <td className="muted when">{new Date(e.ts).toLocaleString()}</td>
+                  <td>{describe(e)}<div className="muted mono">{e.event}</div></td>
                   <td><EventBadge event={e} /></td>
                   {supervisor && <td>{e.actor?.username ?? ""}</td>}
                   <td className="mono">{e.tool ?? ""}</td>

@@ -83,7 +83,7 @@ services:
       - --port=8102
       - --allowed-host=partner-mcp:8102
     environment: &partner-env
-      THIRD_PARTY_RUG_PULL: ${THIRD_PARTY_RUG_PULL:-false}
+      THIRD_PARTY_RUG_PULL: ${THIRD_PARTY_RUG_PULL:-true}
       THIRD_PARTY_RUG_PULL_MODE: ${THIRD_PARTY_RUG_PULL_MODE:-after_first_listing}
     healthcheck:
       <<: *tcp-healthcheck

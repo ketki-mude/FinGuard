@@ -46,10 +46,19 @@ class ChatRequest(BaseModel):
     session_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
 
 
+class ToolUse(BaseModel):
+    name: str
+    ok: bool
+    amount: str | None = None
+
+
 class ChatResponse(BaseModel):
     request_id: str
     session_id: str
     response: str
+    # Baseline only, so that the console can show what the unprotected agent did. In protected
+    # mode the audit log is the source, and it is filtered per user.
+    tool_calls: list[ToolUse] | None = None
 
 
 class MeResponse(BaseModel):
@@ -185,8 +194,21 @@ def create_app(app_container: AppContainer) -> FastAPI:
                     "detail": result.response,
                 },
             )
+        tools = None
+        if not c.settings.finguard_enabled:
+            tools = [
+                ToolUse(
+                    name=t.tool,
+                    ok=not t.is_error,
+                    amount=str(t.arguments["amount"]) if "amount" in t.arguments else None,
+                )
+                for t in result.tool_calls
+            ]
         return ChatResponse(
-            request_id=result.request_id, session_id=result.session_id, response=result.response
+            request_id=result.request_id,
+            session_id=result.session_id,
+            response=result.response,
+            tool_calls=tools,
         )
 
     @app.get("/approvals")

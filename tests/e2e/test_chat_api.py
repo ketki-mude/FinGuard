@@ -118,6 +118,8 @@ async def test_benign_balance_conversation_end_to_end(
     assert calls[0].definition_hash and calls[0].definition_hash.startswith("sha256:")
     balance = calls[0].result["accounts"][0]["balance"]
     assert f"${balance}" in data["response"]
+    # The console shows what the unprotected agent did: names and outcome, never the results.
+    assert data["tool_calls"] == [{"name": "get_accounts", "ok": True, "amount": None}]
     assert Decimal(balance) > 0
 
     # Trace captures identity, both tool listings, every LLM turn and the final answer.

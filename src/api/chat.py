@@ -14,7 +14,7 @@ from agent.tools import McpConnectionError, McpEndpoint, McpToolRouter
 from api.sessions import SessionStore
 from common.logging import get_logger
 from common.principal import Principal
-from common.trace import ChatTrace, TraceRecorder, TraceStore
+from common.trace import ChatTrace, ToolCallEvent, TraceRecorder, TraceStore
 
 log = get_logger(__name__)
 
@@ -102,6 +102,7 @@ class ChatResult:
     response: str
     error: str | None = None
     error_kind: str | None = None
+    tool_calls: tuple[ToolCallEvent, ...] = ()
 
 
 class ChatService:
@@ -209,4 +210,11 @@ class ChatService:
                 "latency_ms": trace.latency_ms,
             },
         )
-        return ChatResult(trace.request_id, trace.session_id, reply, error, error_kind)
+        return ChatResult(
+            trace.request_id,
+            trace.session_id,
+            reply,
+            error,
+            error_kind,
+            tuple(trace.tool_calls()),
+        )

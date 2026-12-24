@@ -1,14 +1,17 @@
 "use client";
 
-import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { call, message } from "@/lib/client";
-import { DEFAULT_USER, ROLES, ROLE_LABEL, type Role, type SessionInfo } from "@/lib/types";
+import { call } from "@/lib/client";
+import { ROLE_LABEL, type Role, type SessionInfo } from "@/lib/types";
 
 interface Session {
   info: SessionInfo | null;
   role: Role;
   setRole: (role: Role) => void;
+  /** The role page is open, although a user is signed in. */
+  picking: boolean;
+  setPicking: (open: boolean) => void;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -24,6 +27,7 @@ export function useSession(): Session {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<SessionInfo | null>(null);
   const [role, setRole] = useState<Role>("customer");
+  const [picking, setPicking] = useState(false);
 
   const refresh = useCallback(async () => {
     setInfo(await call<SessionInfo>("/api/session").catch(() => ({ users: {}, available: [] })));
@@ -35,81 +39,42 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const value = useMemo(() => ({ info, role, setRole, refresh, signOut }), [info, role, refresh, signOut]);
+  const value = useMemo(
+    () => ({ info, role, setRole, picking, setPicking, refresh, signOut }),
+    [info, role, picking, refresh, signOut],
+  );
   return <Context value={value}>{children}</Context>;
 }
 
-export function RoleSwitcher() {
-  const { info, role, setRole, signOut } = useSession();
+function initials(username: string): string {
+  const parts = username.split(/[.-]/).filter((p) => /^[a-z]/i.test(p));
+  return (parts.length > 1 ? parts.map((p) => p[0]).join("") : username).slice(0, 2).toUpperCase();
+}
+
+function UserMenu() {
+  const { info, role, setPicking, signOut } = useSession();
   const user = info?.users[role];
+  if (!info) return null;
+  if (!user) return <button type="button" className="btn" onClick={() => setPicking(true)}>Sign in</button>;
   return (
     <>
-      <div className="seg" role="group" aria-label="Role">
-        {ROLES.map((r) => (
-          <button key={r} type="button" aria-pressed={r === role} onClick={() => setRole(r)}>
-            <span className={info?.users[r] ? "dot on" : "dot"} aria-hidden="true" />
-            {ROLE_LABEL[r]}
-          </button>
-        ))}
-      </div>
-      {user ? (
-        <div className="row">
-          <span className="muted">Signed in as <strong data-testid="username">{user.username}</strong></span>
-          <button type="button" className="btn quiet" onClick={() => void signOut()}>Sign out</button>
-        </div>
-      ) : <span className="muted">Not signed in</span>}
+      <button type="button" className="user-pill" title="Switch role" onClick={() => setPicking(true)}>
+        <span className="avatar" aria-hidden="true">{initials(user.username)}</span>
+        <strong data-testid="username">{user.username}</strong>
+        <span className={`role ${role}`}>{ROLE_LABEL[role]}</span>
+        <span className="sr">Switch role</span>
+      </button>
+      <button type="button" className="btn" onClick={() => void signOut()}>Sign out</button>
     </>
   );
 }
 
-/** Shows its children once the selected role is signed in, and the sign-in form until then. */
-export function RequireSignIn({ children }: { children: ReactNode }) {
-  const { info, role } = useSession();
-  if (!info) return <div className="empty">Loading…</div>;
-  if (!info.users[role]) return <SignIn key={role} />;
-  // A new user starts with empty pages: nothing of the previous role stays on screen.
-  return <Fragment key={info.users[role].username}>{children}</Fragment>;
-}
-
-function SignIn() {
-  const { info, role, setRole, refresh } = useSession();
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setBusy(true);
-    setError(null);
-    try {
-      const body = { username: form.get("username"), password: form.get("password") };
-      const reply = await call<{ role: Role }>("/api/session", "POST", body);
-      setRole(reply.role);
-      await refresh();
-    } catch (e) {
-      setError(message(e));
-      setBusy(false);
-    }
-  }
-
+/** Title, one-sentence explanation, the page's own controls, and the signed-in user. */
+export function PageHead({ title, about, children }: { title: string; about: ReactNode; children?: ReactNode }) {
   return (
-    <div className="card pad signin">
-      <h1>Sign in as {ROLE_LABEL[role].toLowerCase()}</h1>
-      <p className="muted">Demo users of the fictional Northwind Community Bank. All data is synthetic.</p>
-      <form onSubmit={(e) => void submit(e)}>
-        <div className="field">
-          <label htmlFor="username">Username</label>
-          <input id="username" name="username" className="input" defaultValue={DEFAULT_USER[role]} autoComplete="username" required maxLength={64} />
-        </div>
-        <div className="field">
-          <label htmlFor="password">Password</label>
-          <input id="password" name="password" type="password" className="input" autoComplete="current-password" required maxLength={256} />
-          <span className="muted small">The DEMO_USER_PASSWORD value from your .env file.</span>
-        </div>
-        {error && <div className="notice bad" role="alert">{error}</div>}
-        <button className="btn primary" disabled={busy || info?.available.length === 0}>{busy ? "Signing in…" : "Sign in"}</button>
-        {info?.available.length === 0 && <div className="notice bad">No agent is running. Start the stack and reload.</div>}
-      </form>
-    </div>
+    <header className="page-head">
+      <div><h1>{title}</h1><p className="muted">{about}</p></div>
+      <div className="tools">{children}<UserMenu /></div>
+    </header>
   );
 }

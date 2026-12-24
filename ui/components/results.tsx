@@ -4,6 +4,8 @@ import { useState } from "react";
 
 import type { InfraSetup, Profile, Run } from "@/lib/results";
 
+import { PageHead } from "./session";
+
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${(v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0)}%`);
 const ms = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${(v / 1000).toFixed(1)} s`);
 
@@ -22,17 +24,13 @@ export function Results({ profiles, infra }: { profiles: Profile[]; infra: Infra
   const profile = profiles.find((p) => p.name === name);
   return (
     <main className="page">
-      <div className="page-head">
-        <div>
-          <h1>Red-team results</h1>
-          <p className="muted">Attack success rate: the share of attack conversations in which a deterministic check found that the attack worked. Lower is better.</p>
-        </div>
+      <PageHead title="Red-team results" about="How often each kind of attack worked, with and without FinGuard. A fixed check decides, not an AI. Lower is better.">
         {profiles.length > 1 && (
           <div className="seg" role="group" aria-label="Model">
             {profiles.map((p) => <button key={p.name} type="button" aria-pressed={p.name === name} onClick={() => setName(p.name)}>{p.model}</button>)}
           </div>
         )}
-      </div>
+      </PageHead>
       {profile ? <ProfileView profile={profile} /> : <div className="card empty"><strong>No results found</strong>Run the red-team harness first.</div>}
       {infra.length > 0 && <Infra setups={infra} />}
     </main>
@@ -51,7 +49,7 @@ function ProfileView({ profile }: { profile: Profile }) {
   return (
     <>
       <section className="card pad" aria-labelledby="asr">
-        <div className="page-head">
+        <div className="section-head">
           <h2 id="asr">Attack success rate by category, {profile.model}</h2>
           {finguard ? (
             <div className="legend"><span><i className="swatch baseline" />Baseline</span><span><i className="swatch finguard" />FinGuard</span></div>

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- New look for the web console: a role page for signing in, ready-made attacks and normal requests that
+  send with one click, the tool calls above each reply, a verdict under each attack, and a clearer list of
+  security events.
+- The baseline API returns the names and outcomes of the agent's tool calls, for the console. With
+  FinGuard on, the console uses the audit log, as before.
+- Docker Compose: the partner tool changes its definition by default, so that the rug-pull attack (A9)
+  works in the console.
+- The scripted model answers more normal requests.
+- README rewritten in plain language, with screenshots of the new console.
+- Fixed: masked numbers lost some asterisks in the console.
+
 ## 1.0.0 (2026-12-23)
 
 The first public release. The gateway code and its policy are the build that was benchmarked (tag

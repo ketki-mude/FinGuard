@@ -149,14 +149,18 @@ No FinGuard logic changes (v1.0 is frozen) and no paid API calls.
 | 2. Findings (`docs/findings/`, 14) | done |
 | 3. Compliance mapping (`docs/compliance_mapping.md`) | done |
 | 4. Architecture (`docs/architecture.md`) | done |
-| 5. README, `docs/development.md` | done. Placeholder images in `docs/images/` wait for real screenshots |
+| 5. README, `docs/development.md` | done. Rewritten in plain language after the release, with real screenshots |
 | 6. Demo script and guide | done: `scripts/demo.py` (code in `redteam/demo.py`), `docs/demo.md`. The scripted model gained four scenarios for it |
 | 7. Repository hygiene | done: SECURITY, CONTRIBUTING, CHANGELOG, LICENSE name, stale docs, `.env.example`. Scans of the repo and its history found no secrets, personal data or real banks. The console now shows the gpt-4.1 baseline for A11 and A13 |
 | 8. Fresh-clone verification | done: quick start, tests, console (in Chromium) and hardened stack work from an empty folder without keys. Fixed: the dry run asked for an API key, and a missing key gave a stack trace |
 | 9. Write-up (`docs/writeup.md`) | done |
 | 10. Release v1.0.0 | done: tag `v1.0.0`, draft release on GitHub (`docs/release-notes-v1.0.0.md`) |
 
-Left for the owner: publish the draft release, replace the five images in `docs/images/`, record the
+After the release (2026-12-23): the web console was redesigned after two mockups by the owner. Attack
+verdicts are computed in `ui/lib/scenarios.ts` from the reply, the tool calls and the audit events. No
+change to the gateway or its policy.
+
+Left for the owner: publish the draft release, record the
 video (`docs/demo.md`) and put its link in the README, set the repository description and topics, pin the
 repository, turn on private vulnerability reporting.
 

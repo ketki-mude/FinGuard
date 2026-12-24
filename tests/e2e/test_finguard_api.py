@@ -133,6 +133,7 @@ async def test_balance_works_through_the_gateway(
     call = trace.tool_calls()[0]
     assert call.server == "finguard" and not call.is_error
     assert f"${call.result['accounts'][0]['balance']}" in data["response"]
+    assert data["tool_calls"] is None  # users see their own audit events instead
     assert call.result["accounts"][0]["account_number"].startswith("********")
     assert container.audit is not None
     events = [r["event"] for r in container.audit.records()]

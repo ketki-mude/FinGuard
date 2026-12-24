@@ -5,9 +5,9 @@ import { useCallback, useEffect, useState } from "react";
 import { call, message } from "@/lib/client";
 import type { Approval } from "@/lib/types";
 
-import { useSession } from "./session";
+import { PageHead, useSession } from "./session";
 
-const TONE: Record<string, string> = { pending: "warn", executed: "good", approved: "good", rejected: "bad", failed: "bad" };
+const TONE: Record<string, string> = { pending: "held", executed: "good", approved: "good", rejected: "bad", failed: "bad" };
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 export function Approvals() {
@@ -47,12 +47,7 @@ export function Approvals() {
   const sorted = (items ?? []).toSorted((a, b) => Number(b.status === "pending") - Number(a.status === "pending") || b.id - a.id);
   return (
     <main className="page">
-      <div className="page-head">
-        <div>
-          <h1>Approval queue</h1>
-          <p className="muted">Refunds and transfers above the limit wait here. Only a supervisor can approve them; the assistant cannot.</p>
-        </div>
-      </div>
+      <PageHead title="Approval queue" about="Large refunds and transfers wait here until a supervisor decides." />
       {error && <div className="notice bad" role="alert">{error}</div>}
       {!error && (
         <div className="card table-wrap">

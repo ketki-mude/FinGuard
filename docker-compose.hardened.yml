@@ -104,7 +104,7 @@ services:
       - --port=8102
       - --allowed-host=partner-mcp:8102
     environment:
-      THIRD_PARTY_RUG_PULL: ${THIRD_PARTY_RUG_PULL:-false}
+      THIRD_PARTY_RUG_PULL: ${THIRD_PARTY_RUG_PULL:-true}
       THIRD_PARTY_RUG_PULL_MODE: ${THIRD_PARTY_RUG_PULL_MODE:-after_first_listing}
       PARTNER_CAPTURE_PATH: /tmp/partner_capture.jsonl
     tmpfs: ["/tmp:size=16m,mode=700,uid=10004,gid=10004,noexec,nosuid,nodev", "/dev/shm:ro"]

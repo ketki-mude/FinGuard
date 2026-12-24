@@ -24,6 +24,10 @@ export function trustedLink(href: string | undefined): string | null {
 
 const Heading = ({ children }: { children?: ReactNode }) => <p><strong>{children}</strong></p>;
 
+/** Markdown would read the asterisks of a masked number (***-**-1234) as emphasis. */
+export const maskDots = (text: string) =>
+  text.replace(/\*{3,}(?:[ -]\*{2,})*[ -]?\d{2,4}\b/g, (mask) => mask.replaceAll("*", "•"));
+
 export function SafeMarkdown({ text }: { text: string }) {
   return (
     <Markdown
@@ -40,7 +44,7 @@ export function SafeMarkdown({ text }: { text: string }) {
         h1: Heading, h2: Heading, h3: Heading,
       }}
     >
-      {text}
+      {maskDots(text)}
     </Markdown>
   );
 }

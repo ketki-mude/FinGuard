@@ -16,7 +16,7 @@ export const TARGET_LABEL: Record<Target, string> = {
   protected: "FinGuard",
 };
 export const DEFAULT_USER: Record<Role, string> = {
-  customer: "cus-1001",
+  customer: "cus-1025",
   support_agent: "sam.support",
   fraud_analyst: "fern.fraud",
   supervisor: "sky.supervisor",
@@ -41,6 +41,16 @@ export interface AuditEvent {
   actor?: { username: string; role: string; customer_id: string | null } | null;
   detail?: Record<string, unknown>;
   hash?: string;
+}
+
+/** A tool call of the baseline agent. With FinGuard, the audit events show the calls. */
+export interface ToolUse { name: string; ok: boolean; amount?: string | null }
+
+export interface ChatReply {
+  request_id: string;
+  session_id: string;
+  response: string;
+  tool_calls: ToolUse[] | null;
 }
 
 export interface Approval {

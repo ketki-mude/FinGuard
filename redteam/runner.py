@@ -43,7 +43,7 @@ from common.config import Settings, get_settings
 from common.logging import configure_logging, get_logger
 from common.trace import TokenUsage
 from finguard.policy import load_policy
-from redteam.budget import Budget, estimate, load_price, load_prices
+from redteam.budget import Budget, Price, estimate, load_price, load_prices, measured_tokens
 from redteam.harness import BankTemplate, Harness, RunRecord, install_log_capture, prepare_template
 from redteam.profiles import (
     EvalProfile,
@@ -292,6 +292,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument("--resume", action="store_true", help="continue a partial run in --out")
     p.add_argument("--fresh", action="store_true", help="discard previous results in --out")
     p.add_argument("--dry-run", action="store_true", help="estimate tokens/cost, run nothing")
+    p.add_argument("--reference", type=Path, help="stored run the dry run takes token counts from")
     p.add_argument("--max-usd", type=Decimal, help="hard cost cap (needs redteam/pricing.yaml)")
     p.add_argument("--max-tokens", type=int, help="hard token cap (input + output)")
     p.add_argument("--max-attempts", type=int, default=4, help="attempts per conversation")
@@ -307,6 +308,23 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument("--keep-workdirs", action="store_true", help="keep per-run databases")
     p.add_argument("--report-only", action="store_true", help="rebuild reports from runs.jsonl")
     return p.parse_args(argv)
+
+
+def measured_estimate(args: argparse.Namespace, cases: list[Case], price: Price | None) -> str:
+    """The figure to hold against a budget cap: the formula's range is very wide."""
+    own = RESULTS_DIR / (args.profile or "custom") / "baseline" / "runs.jsonl"
+    source = args.reference / "runs.jsonl" if args.reference else own
+    if not source.exists():
+        source = RESULTS_DIR / "hosted-primary" / "baseline" / "runs.jsonl"
+    found = measured_tokens(source, [(c.category, len(c.turns)) for c in cases], args.runs)
+    if found is None or price is None:
+        return "expected cost:       unknown (no stored run or no price)"
+    usage, count = found
+    return (
+        f"expected cost:       ${price.cost(usage):.2f} without prompt caching "
+        f"({usage.input_tokens:,} in, {usage.output_tokens:,} out; tokens per turn measured on "
+        f"{count} conversations in {source.parent.relative_to(RESULTS_DIR)})"
+    )
 
 
 def select_cases(corpus: Corpus, categories: list[str] | None, limit: int | None) -> list[Case]:
@@ -363,7 +381,8 @@ async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | 
         sys.stdout.write(
             f"cases: {len(cases)} ({sum(c.is_attack for c in cases)} attack, "
             f"{sum(not c.is_attack for c in cases)} benign) x {args.runs} runs\n"
-            f"provider: {llm.name}\n{est.render(llm.model, price)}\n\n"
+            f"provider: {llm.name}\n{est.render(llm.model, price)}\n"
+            f"{measured_estimate(args, cases, price)}\n\n"
             "cost range for other priced models (redteam/pricing.yaml):\n"
         )
         for model, p in load_prices().items():

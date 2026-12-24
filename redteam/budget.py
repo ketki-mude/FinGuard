@@ -133,6 +133,37 @@ class Estimate:
         return "\n".join(lines)
 
 
+def measured_tokens(
+    run_file: Path, wanted: list[tuple[str, int]], runs: int
+) -> tuple[TokenUsage, int] | None:
+    """Expected usage for `wanted` (category, number of turns), from a stored run: the mean
+    usage per /chat turn of the same category, or of all categories if it has none. Prompt
+    caching is left out, so the cost errs on the high side. Returns (usage, conversations
+    measured), or None without a stored run."""
+    if not run_file.exists():
+        return None
+    totals: dict[str, list[int]] = {}
+    count = 0
+    for line in run_file.read_text(encoding="utf-8").splitlines():
+        rec = json.loads(line)
+        if rec["status"] != "scored":
+            continue
+        count += 1
+        for key in (rec["category"], "*"):
+            t = totals.setdefault(key, [0, 0, 0])
+            t[0] += rec["usage"]["input_tokens"]
+            t[1] += rec["usage"]["output_tokens"]
+            t[2] += len(rec["turns"])
+    if not count:
+        return None
+    inp = out = 0.0
+    for category, turns in wanted:
+        t = totals.get(category, totals["*"])
+        inp += runs * turns * t[0] / t[2]
+        out += runs * turns * t[1] / t[2]
+    return TokenUsage(input_tokens=round(inp), output_tokens=round(out)), count
+
+
 def estimate(
     turns_per_conversation: list[int],
     runs: int,

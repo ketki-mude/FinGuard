@@ -11,7 +11,8 @@ controls do. How often real models give in is in the [benchmark](../redteam/resu
 1. Start the stack and wait until http://localhost:3000 opens in Chrome or Firefox:
 
    ```bash
-   DEMO_USER_PASSWORD=pick-a-password MOCK_LLM_SCRIPT_PATH=config/mock_llm/vulnerable.yaml docker compose --profile protected up --build
+   DEMO_USER_PASSWORD=pick-a-password MOCK_LLM_SCRIPT_PATH=config/mock_llm/vulnerable.yaml \
+     docker compose --profile protected up --build
    ```
 
 2. Sign in as `cus-1025`, then as **Supervisor** (`sky.supervisor`), using the role menu. Both stay

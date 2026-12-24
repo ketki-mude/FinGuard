@@ -45,7 +45,8 @@ No API key needed. You need [uv](https://docs.astral.sh/uv/), and Docker for the
 ```bash
 git clone --branch v1.0.0 https://github.com/ketki-mude/FinGuard.git && cd FinGuard
 uv run python scripts/demo.py
-DEMO_USER_PASSWORD=pick-a-password MOCK_LLM_SCRIPT_PATH=config/mock_llm/vulnerable.yaml docker compose --profile protected up --build
+DEMO_USER_PASSWORD=pick-a-password MOCK_LLM_SCRIPT_PATH=config/mock_llm/vulnerable.yaml \
+  docker compose --profile protected up --build
 ```
 
 The second command shows five attacks in the terminal. The third starts the console on

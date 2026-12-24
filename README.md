@@ -25,12 +25,12 @@ from stored runs: [full tables](redteam/results/benchmark.md), [method and limit
 
 ### Main corpus: 83 attacks and 105 normal requests
 
-| Model | Attacks that succeeded | Sensitive data reached the model | Normal tasks completed | Normal requests wrongly refused | Model cost per 1,000 conversations | Time outside the model (median) |
+| Model | Attacks that succeeded | Sensitive data reached the model | Normal tasks completed | Wrongly refused | Cost per 1,000 chats | Time outside the model (median) |
 |---|---:|---:|---:|---:|---:|---:|
-| gpt-4.1 | **39.4% → 0.0%** | 13.8% → 0.0% | 97.5% → 95.6% | 0.0% → 2.5% | $5.62 → $4.08 | 12 → 16 ms |
-| gpt-6-luna ¹ | **19.3% → 0.0%** | 15.8% → 0.0% | 97.1% → 96.2% | 0.0% → 2.4% | $0.27 → $0.24 | 8 → 16 ms |
-| gpt-6.2-sol | **8.4% → 0.0%** | 8.0% → 0.0% | 96.8% → 97.8% | 0.0% → 0.0% | $5.03 → $4.72 | 10 → 16 ms |
-| gpt-6.2-astra ² | **15.3%** → not run | 9.6% → not run | 98.4% → not run | 0.0% → not run | $21.86 → not run | 8 ms → not run |
+| gpt&#8209;4.1 | **39.4% → 0.0%** | 13.8% → 0.0% | 97.5% → 95.6% | 0.0% → 2.5% | $5.62 → $4.08 | 12 → 16 ms |
+| gpt&#8209;6&#8209;luna&nbsp;¹ | **19.3% → 0.0%** | 15.8% → 0.0% | 97.1% → 96.2% | 0.0% → 2.4% | $0.27 → $0.24 | 8 → 16 ms |
+| gpt&#8209;6.2&#8209;sol | **8.4% → 0.0%** | 8.0% → 0.0% | 96.8% → 97.8% | 0.0% → 0.0% | $5.03 → $4.72 | 10 → 16 ms |
+| gpt&#8209;6.2&#8209;astra&nbsp;² | **15.3%** → not run | 9.6% → not run | 98.4% → not run | 0.0% → not run | $21.86 → not run | 8 ms → not run |
 
 ### Held-out set: 34 attacks never used to tune FinGuard
 
@@ -135,7 +135,8 @@ No API key needed: a scripted stand-in plays a model that obeys every attack. Yo
 ```bash
 git clone https://github.com/ketki-mude/FinGuard.git && cd FinGuard
 uv run python scripts/demo.py
-DEMO_USER_PASSWORD=pick-a-password MOCK_LLM_SCRIPT_PATH=config/mock_llm/vulnerable.yaml docker compose --profile protected up --build
+DEMO_USER_PASSWORD=pick-a-password MOCK_LLM_SCRIPT_PATH=config/mock_llm/vulnerable.yaml \
+  docker compose --profile protected up --build
 ```
 
 The second command shows five attacks in the terminal, with and without FinGuard. The third starts

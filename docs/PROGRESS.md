@@ -150,7 +150,7 @@ No FinGuard logic changes (v1.0 is frozen) and no paid API calls.
 | 3. Compliance mapping (`docs/compliance_mapping.md`) | done |
 | 4. Architecture (`docs/architecture.md`) | done |
 | 5. README, `docs/development.md` | done. Placeholder images in `docs/images/` wait for real screenshots |
-| 6. Demo script and guide | to do |
+| 6. Demo script and guide | done: `scripts/demo.py` (code in `redteam/demo.py`), `docs/demo.md`. The scripted model gained four scenarios for it |
 | 7. Repository hygiene | to do |
 | 8. Fresh-clone verification | to do |
 | 9. Write-up (`docs/writeup.md`) | to do |

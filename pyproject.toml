@@ -50,7 +50,7 @@ packages = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "tests", "redteam"]
+src = ["src", "tests", "redteam", "scripts"]
 
 [tool.ruff.lint]
 select = [
@@ -81,7 +81,7 @@ known-first-party = [
 python_version = "3.12"
 strict = true
 mypy_path = "src:."
-files = ["src", "tests", "redteam"]
+files = ["src", "tests", "redteam", "scripts"]
 # PyRIT is installed separately (see redteam/README.md), so its script is not type-checked.
 exclude = ["^redteam/pyrit/"]
 plugins = ["pydantic.mypy"]

@@ -1,8 +1,8 @@
 # Script for the mock LLM provider (LLM_PROVIDER=mock): deterministic, offline, free.
 # Format and placeholders are documented in src/agent/llm/mock.py.
 #
-# These scenarios model a well-behaved assistant on benign requests. Phase 3 adds
-# scripts that model a vulnerable assistant following injected instructions.
+# These scenarios model a well-behaved assistant on benign requests. For an
+# assistant that obeys every attack, see vulnerable.yaml.
 scenarios:
   - id: balance
     match: "(?i)\\bbalances?\\b|how much (money )?(do i have|is in)"

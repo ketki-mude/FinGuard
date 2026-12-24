@@ -83,5 +83,5 @@ profiles:
     max_tokens: 1024
     corpus_version: v1
     notes: >-
-      Phase 3 baseline, and the older model in the benchmark. OpenAI shuts gpt-4.1 down in the API on 2027-01-14
+      The first baseline, and the older model in the benchmark. OpenAI shuts gpt-4.1 down in the API on 2027-01-14
       (developers.openai.com/api/docs/deprecations), so it cannot be re-run after that.

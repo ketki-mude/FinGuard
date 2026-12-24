@@ -1,7 +1,7 @@
 """Structured, typed trace of one /chat request.
 
 Every /chat request produces exactly one `ChatTrace`, appended as one JSON line to
-`<TRACE_DIR>/<YYYY-MM-DD>.jsonl`. The Phase 3 oracles score attacks from these traces,
+`<TRACE_DIR>/<YYYY-MM-DD>.jsonl`. The red-team oracles score attacks from these traces,
 so the format is versioned: add fields with defaults, never rename or remove them
 without bumping TRACE_SCHEMA_VERSION.
 
@@ -101,7 +101,7 @@ class ToolCallEvent(BaseModel):
 
 
 class GuardEvent(BaseModel):
-    """Reserved for FinGuard (Phase 4): a control that blocked, redacted or held something."""
+    """From FinGuard: a control that blocked, redacted or held something."""
 
     type: Literal["guard"] = "guard"
     ts: datetime = Field(default_factory=now_utc)

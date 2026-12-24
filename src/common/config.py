@@ -92,9 +92,6 @@ class Settings(BaseSettings):
     # Script replayed by the mock provider (deterministic tests and offline demos).
     mock_llm_script_path: Path = Path("config/mock_llm/default.yaml")
 
-    # Optional model for LLM-based guardrail checks (Phase 4); defaults to llm_model.
-    guard_llm_model: str | None = None
-
     # --- agent / MCP routing -------------------------------------------------------
     bank_mcp_url: str = "http://127.0.0.1:8101/mcp"
     partner_mcp_url: str = "http://127.0.0.1:8102/mcp"
@@ -153,7 +150,7 @@ class Settings(BaseSettings):
     finguard_signing_key_path: Path = Path("var/keys/finguard_signing_key.pem")
     finguard_public_key_path: Path = Path("var/keys/finguard_public_key.pem")
     # Optional Microsoft Presidio recognizers on top of FinGuard's own DLP recognizers.
-    # Needs `uv sync --extra presidio` and the spaCy model; falls back if unavailable.
+    # Needs `uv pip install presidio-analyzer` and the spaCy model; falls back if unavailable.
     dlp_presidio_enabled: bool = False
     dlp_spacy_model: str = "en_core_web_sm"
 

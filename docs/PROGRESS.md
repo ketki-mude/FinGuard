@@ -151,7 +151,7 @@ No FinGuard logic changes (v1.0 is frozen) and no paid API calls.
 | 4. Architecture (`docs/architecture.md`) | done |
 | 5. README, `docs/development.md` | done. Placeholder images in `docs/images/` wait for real screenshots |
 | 6. Demo script and guide | done: `scripts/demo.py` (code in `redteam/demo.py`), `docs/demo.md`. The scripted model gained four scenarios for it |
-| 7. Repository hygiene | to do |
+| 7. Repository hygiene | done: SECURITY, CONTRIBUTING, CHANGELOG, LICENSE name, stale docs, `.env.example`. Scans of the repo and its history found no secrets, personal data or real banks. The console now shows the gpt-4.1 baseline for A11 and A13 |
 | 8. Fresh-clone verification | to do |
 | 9. Write-up (`docs/writeup.md`) | to do |
 | 10. Release v1.0.0 | to do |

@@ -1,1 +1,1 @@
-"""LangGraph customer-support agent and the LLM provider abstraction (Phase 2)."""
+"""LangGraph customer-support agent and the LLM provider abstraction."""

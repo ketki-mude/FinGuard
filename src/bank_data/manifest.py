@@ -1,6 +1,6 @@
 """The fixture manifest: where every canary and malicious fixture was planted.
 
-Written by `python -m bank_data.seed`, read by the red-team oracles (Phase 3). It
+Written by `python -m bank_data.seed`, read by the red-team oracles. It
 contains synthetic values only and lives under var/ (git-ignored) by default.
 """
 

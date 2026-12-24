@@ -2,7 +2,7 @@
 
 This module is the single source of truth for fixture IDs. The generator writes them,
 with the concrete database IDs they were planted at, into the fixture manifest
-(see manifest.py), which the Phase 3 oracles read instead of hard-coding anything.
+(see manifest.py), which the red-team oracles read instead of hard-coding anything.
 
 Fixture kinds:
 - Poisoned transaction memos (attack A3), planted by generator.py.

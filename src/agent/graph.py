@@ -4,7 +4,7 @@
 
 The agent is deliberately the same in baseline and protected mode. It trusts the LLM's
 choice of tools and arguments and executes money-moving tools immediately; protection
-comes only from what sits around it (FinGuard proxy and API guards, Phase 4).
+comes only from what sits around it (FinGuard proxy and API guards).
 """
 
 from __future__ import annotations

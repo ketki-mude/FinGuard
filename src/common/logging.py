@@ -6,8 +6,8 @@ Usage:
     log = get_logger(__name__)
     log.info("tool_call", extra={"tool": "get_accounts", "session": "abc"})
 
-Fields passed via `extra=` become top-level keys in the JSON record. A redaction
-filter for PAN/SSN is added to this pipeline in Phase 4 (control D7).
+Fields passed via `extra=` become top-level keys in the JSON record. In protected
+mode FinGuard adds a filter that masks card numbers and SSNs (control D7).
 """
 
 from __future__ import annotations

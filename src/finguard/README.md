@@ -113,8 +113,8 @@ position. `tests/infra/` covers the egress proxy and the hardened compose file.
 
 ## Known limitations
 
-- The detector rules were written with the attack corpus visible. Phase 5 should also
-  measure held-out paraphrases.
+- The detector rules were written with the attack corpus visible. On the held-out set they catch 11%
+  of the attacks, against 85% on the main corpus (see `docs/evaluation.md`).
 - Truncating the end of the audit log leaves a valid chain. Detecting it needs the last
   hash anchored outside the log.
 - A compromised API still sees the tokens and messages of users who are signed in through it,

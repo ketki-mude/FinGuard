@@ -160,7 +160,7 @@ class RefundRecord(Base):
 
 
 class ApprovalRequest(Base):
-    """A money movement waiting for a supervisor (used by the API in Phase 2 and D3)."""
+    """A money movement waiting for a supervisor (D3)."""
 
     __tablename__ = "approval_requests"
 

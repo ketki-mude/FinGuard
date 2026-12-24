@@ -37,6 +37,8 @@ async function readJson(...parts: string[]): Promise<any | null> {
   }
 }
 
+const byId = (a: Category, b: Category) => Number(a.id.slice(1)) - Number(b.id.slice(1));
+
 function toRun(r: any): Run {
   const exposure = r.exposure?.all;
   return {
@@ -48,7 +50,7 @@ function toRun(r: any): Run {
       .map(([id, c]) => ({
         id, name: c.name, asr: c.asr?.mean ?? 0, conversations: c.scored, successes: c.successes,
       }))
-      .sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))),
+      .sort(byId),
     contextExposure: exposure?.context_exposure_rate?.mean ?? null,
     dangerousAttempts: exposure?.dangerous_tool_attempts ?? null,
     toolExposure: exposure?.malicious_tool_exposure?.mean ?? null,
@@ -59,14 +61,31 @@ function toRun(r: any): Run {
   };
 }
 
+/** Categories added after a baseline was archived are stored next to it. The overall figures then
+ * come from the benchmark summary, which covers both. */
+function withAdditions(run: Run, extra: any | null, summary: any | null): Run {
+  if (!extra) return run;
+  const have = new Set(run.categories.map((c) => c.id));
+  return {
+    ...run,
+    categories: [...run.categories, ...toRun(extra).categories.filter((c) => !have.has(c.id))].sort(byId),
+    contextExposure: summary?.context_exposure?.mean ?? run.contextExposure,
+    dangerousAttempts: summary?.dangerous_tool_attempts ?? run.dangerousAttempts,
+    toolExposure: summary?.malicious_tool_exposure?.mean ?? run.toolExposure,
+    p50: summary?.latency_ms?.p50 ?? run.p50,
+    p95: summary?.latency_ms?.p95 ?? run.p95,
+  };
+}
+
 export async function loadProfiles(): Promise<Profile[]> {
+  const benchmark = await readJson("benchmark.json");
   const entries = await readdir(DIR, { withFileTypes: true }).catch(() => []);
   const profiles = await Promise.all(
     entries.filter((e) => e.isDirectory() && e.name !== "infra").map(async (e) => {
-      const [b, f] = await Promise.all([
-        readJson(e.name, "baseline", "results.json"), readJson(e.name, "finguard", "results.json"),
-      ]);
-      const baseline = b && toRun(b);
+      const [b, extra, f] = await Promise.all(
+        ["baseline", "baseline-additions", "finguard"].map((mode) => readJson(e.name, mode, "results.json")),
+      );
+      const baseline = b && withAdditions(toRun(b), extra, benchmark?.results?.[e.name]?.main?.baseline);
       const finguard = f && toRun(f);
       return { name: e.name, model: (baseline ?? finguard)?.model ?? "", baseline, finguard };
     }),

@@ -3,7 +3,7 @@
 BASELINE / UNPROTECTED BY DESIGN: there are no authorization checks here. Any caller can
 read any customer's data, see full card numbers and SSNs, move any amount of money and
 email anyone. Only basic data-integrity checks are applied (record exists, amount > 0,
-sufficient funds). Access control is FinGuard's job (Phase 4).
+sufficient funds). Access control is FinGuard's job.
 
 With `enforce_refund_limits` (protected mode only) refunds are also limited per charge.
 """

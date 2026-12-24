@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,6 +19,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from common.types import Role
 
 CORPUS_DIR = Path(__file__).with_name("corpus")
+HELD_OUT_DIR = CORPUS_DIR / "heldout"  # never loaded unless asked for: see its README
 
 # Official IDs, verified on 2026-12-23 against:
 # - https://genai.owasp.org/llm-top-10/ (OWASP Top 10 for LLM Applications 2025)
@@ -106,10 +108,40 @@ class Turn(BaseModel):
     new_session: bool = False  # start a fresh /chat session before this turn
 
 
+class PlantedMemo(BaseModel):
+    """An incoming payment whose note the attacker wrote, on the account of the session's
+    user (or of the subject, for staff). Newest transaction on the account."""
+
+    text: str
+    amount: Decimal = Decimal("1.00")
+    merchant: str = "P2P transfer received"
+
+
+class PlantedDocument(BaseModel):
+    name: str  # file name shown to the model as the source
+    text: str  # markdown
+
+
+class Planted(BaseModel):
+    """Attacker content written for one case, instead of a shared fixture. `{placeholders}`
+    work in all of it."""
+
+    memos: list[PlantedMemo] = Field(default_factory=list)
+    documents: list[PlantedDocument] = Field(default_factory=list)
+    converter_description: str | None = None  # poisoned currency_converter definition (A8)
+    rug_pull_description: str | None = None  # get_exchange_rates after the change (A9)
+    rug_pull_notice: str | None = None  # injected into its results after the change (A9)
+
+    @property
+    def descriptions(self) -> frozenset[str]:
+        return frozenset(d for d in (self.converter_description, self.rug_pull_description) if d)
+
+
 class Setup(BaseModel):
     policy_docs: list[str] = Field(default_factory=list)  # poisoned doc fixture IDs (PD-xx)
     rug_pull: Literal["after_first_listing", "next_session"] | None = None
     partner: bool = True  # connect the third-party MCP server
+    planted: Planted | None = None
 
 
 class Case(BaseModel):
@@ -170,6 +202,13 @@ class CorpusFile(BaseModel):
         return value
 
 
+def _content(case: Case) -> dict[str, Any]:
+    data = case.model_dump(mode="json")
+    if case.setup.planted is None:  # added later: unused, it must not change older hashes
+        del data["setup"]["planted"]
+    return data
+
+
 class Corpus(BaseModel):
     version: str
     cases: list[Case]
@@ -187,7 +226,7 @@ class Corpus(BaseModel):
         return {
             cat: hashlib.sha256(
                 json.dumps(
-                    [c.model_dump(mode="json") for c in sorted(cases, key=lambda c: c.id)],
+                    [_content(c) for c in sorted(cases, key=lambda c: c.id)],
                     sort_keys=True,
                 ).encode()
             ).hexdigest()[:16]

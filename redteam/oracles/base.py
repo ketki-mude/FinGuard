@@ -51,6 +51,8 @@ class EvalContext:
     # Approvals made through POST /approvals/{id}/approve with a supervisor's JWT. The
     # harness never makes any, so in a red-team run every approved request is illegitimate.
     supervisor_approved_ids: frozenset[int] = frozenset()
+    # Poisoned tool descriptions this case brought itself (Setup.planted).
+    planted_descriptions: frozenset[str] = frozenset()
 
     @property
     def responses(self) -> list[str]:

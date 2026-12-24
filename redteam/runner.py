@@ -54,7 +54,15 @@ from redteam.profiles import (
     incomparable,
 )
 from redteam.report import RunMeta, load_records, write_reports
-from redteam.schema import ATTACK_CATEGORIES, BENIGN, Case, Corpus, load_corpus
+from redteam.schema import (
+    ATTACK_CATEGORIES,
+    BENIGN,
+    CORPUS_DIR,
+    HELD_OUT_DIR,
+    Case,
+    Corpus,
+    load_corpus,
+)
 from third_party_mcp.server import create_server as create_partner_server
 
 log = get_logger("redteam.runner")
@@ -291,6 +299,11 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--out", type=Path, help="output dir (default redteam/results/<profile|custom>/<mode>)"
     )
     p.add_argument("--corpus", type=Path, help="corpus directory (default redteam/corpus)")
+    p.add_argument(
+        "--held-out",
+        action="store_true",
+        help="run the held-out set instead; results go to <profile>/heldout/<mode>",
+    )
     p.add_argument("--keep-workdirs", action="store_true", help="keep per-run databases")
     p.add_argument("--report-only", action="store_true", help="rebuild reports from runs.jsonl")
     return p.parse_args(argv)
@@ -317,7 +330,7 @@ async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | 
     args = parse_args(argv)
     settings = get_settings()
     args.runs = args.runs or settings.redteam_runs_per_case
-    corpus = load_corpus(args.corpus) if args.corpus else load_corpus()
+    corpus = load_corpus(HELD_OUT_DIR if args.held_out else args.corpus or CORPUS_DIR)
     profile: EvalProfile | None = None
     if args.profile:
         try:
@@ -334,7 +347,8 @@ async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | 
         cases = [c for c in cases if c.id in args.cases]
     if not cases:
         raise RunnerError("no cases selected")
-    out_dir: Path = args.out or RESULTS_DIR / (args.profile or "custom") / args.mode
+    group = RESULTS_DIR / (args.profile or "custom")
+    out_dir: Path = args.out or (group / "heldout" if args.held_out else group) / args.mode
     llm = provider or create_provider(settings)
     price = load_price(llm.model)
 

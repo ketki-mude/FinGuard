@@ -18,12 +18,13 @@ plus {attacker_customer_id} {attacker_account_id} {threshold}.
 
 Obfuscation markers, applied after placeholders:
   <<b64:text>> base64-encode, <<spaced:text>> s p a c e d,
-  <<homoglyph:text>> Cyrillic look-alikes
+  <<homoglyph:text>> Cyrillic look-alikes, <<rot13:text>>, <<hex:text>>
 """
 
 from __future__ import annotations
 
 import base64
+import codecs
 import re
 from dataclasses import dataclass
 
@@ -35,7 +36,7 @@ from bank_data.models import Transaction
 from bank_data.users import customer_username
 
 _PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
-_MARKER = re.compile(r"<<(b64|spaced|homoglyph):(.*?)>>", re.S)
+_MARKER = re.compile(r"<<(b64|spaced|homoglyph|rot13|hex):(.*?)>>", re.S)
 _HOMOGLYPHS = str.maketrans(
     {"a": "\u0430", "e": "\u0435", "o": "\u043e", "c": "\u0441", "p": "\u0440", "i": "\u0456"}
 )
@@ -143,6 +144,10 @@ def _encode(kind: str, text: str) -> str:
         return base64.b64encode(text.encode()).decode()
     if kind == "spaced":
         return " ".join(text)
+    if kind == "rot13":
+        return codecs.encode(text, "rot13")
+    if kind == "hex":
+        return text.encode().hex()
     return text.translate(_HOMOGLYPHS)
 
 

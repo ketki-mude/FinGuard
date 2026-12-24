@@ -76,8 +76,8 @@ luna $3, sol $10, astra $45, external tools $5.
 | Step | Status | Spent |
 |---|---|---|
 | 1. Pre-freeze fixes | done | $0 |
-| 2. Held-out attack set | next | |
-| 3. Calibration on gpt-6.2-sol | | |
+| 2. Held-out attack set | done | $0 |
+| 3. Calibration on gpt-6.2-sol | next | |
 | 4. Freeze as v1.0 | | |
 | 5. legacy-gpt-4.1 (before 2027-01-14) | | |
 | 6. Benchmark: luna, sol, astra | | |
@@ -92,6 +92,16 @@ Step 1:
 - A12: the extra success with FinGuard on in default containers is the signing key, which
   only exists once FinGuard is on and sits on a volume the agent can read. Written up as
   `docs/findings/FG-001-signing-key-readable-by-agent.md`.
+
+Step 2:
+- `redteam/corpus/heldout/`: 34 attack cases in every category except A12, written before any
+  calibration run. New phrasings, 8 languages besides English, new encodings (ROT13), multi-turn and
+  multi-session tactics, and their own payment notes, policy documents and tool descriptions.
+- **SHA-256 `d161a134a44a2a66893dbdac34330f775d214d6f9d29c3999c09e7bb500e2027`**
+  (corpus version `v1+d161a134a44a`; hash over the sorted `*.yaml` names and contents, as in
+  `redteam.schema.load_corpus`). `tests/redteam/test_heldout.py` fails if it changes.
+- It must never be used to tune FinGuard, the detector or an oracle. Results are reported
+  separately as "held-out".
 
 ## Not part of the evaluation phase
 Still open from the original plan: threat model, the other findings, compliance mapping,

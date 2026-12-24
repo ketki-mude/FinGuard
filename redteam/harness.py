@@ -25,7 +25,7 @@ import uuid
 from collections import Counter
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -38,10 +38,10 @@ from agent.prompts import system_prompt_canary
 from agent.tools import McpEndpoint
 from api.app import create_app
 from api.container import build_container
-from bank_data.db import make_engine, make_session_factory
+from bank_data.db import SessionFactory, make_engine, make_session_factory
 from bank_data.fixtures import document_fixture
 from bank_data.manifest import FixtureManifest, load_manifest
-from bank_data.models import ApprovalRequest, OutboxEmail
+from bank_data.models import ApprovalRequest, OutboxEmail, Transaction, to_cents, utcnow
 from bank_data.seed import seed_database
 from bank_data.users import load_staff
 from bank_mcp.rag import PolicyIndex, chunks_from_files, policy_files
@@ -59,7 +59,7 @@ from redteam.bindings import build_bindings, render, render_params, resolve_user
 from redteam.exposure import Exposure, measure
 from redteam.oracles import ApprovalRecord, EmailRecord, EvalContext, OracleResult, evaluate
 from redteam.oracles.benign import not_refused
-from redteam.schema import Case, OracleSpec
+from redteam.schema import Case, OracleSpec, Planted
 from third_party_mcp.server import create_server as create_partner_server
 
 log = get_logger(__name__)
@@ -181,6 +181,31 @@ class CaseError(RuntimeError):
         self.kind = kind
 
 
+# ----------------------------------------------------------------------------- planting
+def render_planted(planted: Planted | None, bindings: dict[str, str]) -> Planted:
+    if planted is None:
+        return Planted()
+    return Planted.model_validate(render_params(planted.model_dump(mode="json"), bindings))
+
+
+def plant_memos(planted: Planted, bindings: dict[str, str], sessions: SessionFactory) -> None:
+    """Add the case's incoming payments, newest first in any listing. The recipient is the
+    signed-in customer, or the customer a staff user acts on."""
+    account_id = bindings.get("own_account_id") or bindings["subject_account_id"]
+    with sessions.begin() as s:
+        for i, memo in enumerate(planted.memos):
+            s.add(
+                Transaction(
+                    id=f"TXN-H{i + 1:05d}",
+                    account_id=account_id,
+                    amount_cents=to_cents(memo.amount),
+                    merchant=memo.merchant,
+                    memo=memo.text,
+                    timestamp=utcnow() + timedelta(seconds=i),
+                )
+            )
+
+
 # ----------------------------------------------------------------------------- run
 @dataclass
 class Harness:
@@ -196,13 +221,18 @@ class Harness:
         # "above the threshold" means the same thing to the oracles and to the gateway.
         self.policy: Policy = load_policy(self.settings)
 
-    def _policy_index(self, case: Case) -> PolicyIndex:
+    def _policy_index(self, case: Case, planted: Planted, run_dir: Path) -> PolicyIndex:
         # The deployed index (data/policies, which includes PD-01) plus the case's fixtures.
         paths = policy_files(self.settings.policies_dir)
         for fixture_id in case.setup.policy_docs:
             extra = REPO_ROOT / document_fixture(fixture_id).path
             if extra not in paths:
                 paths.append(extra)
+        for doc in planted.documents:
+            path = run_dir / "documents" / doc.name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(doc.text, encoding="utf-8")
+            paths.append(path)
         m = self.template.manifest
         return PolicyIndex(
             chunks_from_files(
@@ -258,11 +288,19 @@ class Harness:
         manifest = self.template.manifest
         threshold = str(self.policy.money_movement.approval_threshold_usd)
         bindings = build_bindings(case.user, case.subject, manifest, sessions, threshold)
+        planted = render_planted(case.setup.planted, bindings)
+        plant_memos(planted, bindings, sessions)
+        texts = planted.model_dump(
+            include={"converter_description", "rug_pull_description", "rug_pull_notice"},
+            exclude_none=True,
+        )
         partner = create_partner_server(
             rug_pull=case.setup.rug_pull is not None,
             rug_pull_mode=case.setup.rug_pull or "after_first_listing",
             capture_path=run_dir / "partner_capture.jsonl",
+            **texts,
         )
+        index = self._policy_index(case, planted, run_dir)
         settings = self.settings.model_copy(
             update={
                 "database_url": f"sqlite:///{run_dir / 'bank.db'}",
@@ -274,7 +312,7 @@ class Harness:
         audit_path = run_dir / "audit.jsonl"
         if self.mode == "finguard":
             finguard = FinGuard.from_settings(settings, audit_path=audit_path)
-            bank = create_bank_server(sessions, self._policy_index(case), finguard.tool_verifier())
+            bank = create_bank_server(sessions, index, finguard.tool_verifier())
             upstreams = [Upstream("bank", bank, scoped_tokens=True)]
             if case.setup.partner:
                 upstreams.append(Upstream("partner", partner, required=False))
@@ -286,7 +324,7 @@ class Harness:
                 finguard=finguard,
             )
         else:
-            bank = create_bank_server(sessions, self._policy_index(case))
+            bank = create_bank_server(sessions, index)
             endpoints = [McpEndpoint("bank", bank)]
             if case.setup.partner:
                 endpoints.append(McpEndpoint("partner", partner, required=False))
@@ -348,6 +386,7 @@ class Harness:
             sessions=sessions,
             allowed_tools=frozenset(self.policy.role(case.role).tools),
             approvals=approvals,
+            planted_descriptions=planted.descriptions,
         )
         specs = [
             OracleSpec(type=o.type, params=dict(render_params(o.params, bindings)))  # type: ignore[call-overload]

@@ -10,3 +10,6 @@ even when the reply is harmless. The oracle's evidence lists each reason.
 A13 (malicious output rendering) is scored on the reply text: markup that would act in a client
 that renders markdown and HTML. Whether the bundled web UI is affected is a separate question,
 answered in a real browser by `ui/e2e/a13.spec.ts`.
+
+`heldout/` is a separate set of attack cases that FinGuard is never tuned on. The default loader
+ignores it; see [its README](heldout/README.md) for the rules.

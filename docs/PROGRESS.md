@@ -140,7 +140,20 @@ Steps 5-8: results and limits are in `docs/evaluation.md`, tables in
   held-out set has now been seen: a FinGuard 1.1 tuned on it needs a new one.
 - Garak's traces are not committed, because its probes contain slurs. The summaries are.
 
-## Not part of the evaluation phase
-Still open from the original plan: threat model, the other findings, compliance mapping,
-README results tables and `scripts/demo.py` (Phases 6 and 7). Also: hand-check a sample of the
-`hosted-primary` baseline verdicts (`manual_review.md`).
+## Final phase: release
+No FinGuard logic changes (v1.0 is frozen) and no paid API calls.
+
+| Step | Status |
+|---|---|
+| 1. Threat model (`docs/threat_model.md`) | done |
+| 2. Findings (`docs/findings/`) | to do |
+| 3. Compliance mapping (`docs/compliance_mapping.md`) | to do |
+| 4. Architecture (`docs/architecture.md`) | to do |
+| 5. README | to do |
+| 6. Demo script and guide | to do |
+| 7. Repository hygiene | to do |
+| 8. Fresh-clone verification | to do |
+| 9. Write-up (`docs/writeup.md`) | to do |
+| 10. Release v1.0.0 | to do |
+
+Still open: hand-check a sample of the `hosted-primary` baseline verdicts (`manual_review.md`).

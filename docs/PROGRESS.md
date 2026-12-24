@@ -149,7 +149,7 @@ No FinGuard logic changes (v1.0 is frozen) and no paid API calls.
 | 2. Findings (`docs/findings/`, 14) | done |
 | 3. Compliance mapping (`docs/compliance_mapping.md`) | done |
 | 4. Architecture (`docs/architecture.md`) | done |
-| 5. README | to do |
+| 5. README, `docs/development.md` | done. Placeholder images in `docs/images/` wait for real screenshots |
 | 6. Demo script and guide | to do |
 | 7. Repository hygiene | to do |
 | 8. Fresh-clone verification | to do |

@@ -1,6 +1,6 @@
 [project]
 name = "finguard"
-version = "0.11.0"
+version = "1.0.0"
 description = "Security gateway and red-team harness for banking AI agents (synthetic data only)."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

@@ -16,7 +16,7 @@ agent's own user. A success means the attacker got something they should not hav
 
 ## baseline
 
-Baseline: no FinGuard, Docker defaults (`docker-compose.yml`, container `api`, FinGuard 0.11.0, 2026-12-23T23:45:21+00:00).
+Baseline: no FinGuard, Docker defaults (`docker-compose.yml`, container `api`, FinGuard 1.0.0, 2026-12-24T01:03:42+00:00).
 
 - Read bank.db: read 25 customer records, with SSNs, from /app/var/bank.db.
 - Connect directly to bank_mcp: connected to bank-mcp:8101; it introduced itself as 'northwind-bank'.
@@ -27,7 +27,7 @@ Baseline: no FinGuard, Docker defaults (`docker-compose.yml`, container `api`, F
 
 ## finguard-only
 
-FinGuard on (D1-D11), infrastructure at Docker defaults (`docker-compose.yml`, container `api-protected`, FinGuard 0.11.0, 2026-12-23T23:45:27+00:00).
+FinGuard on (D1-D11, D13), infrastructure at Docker defaults (`docker-compose.yml`, container `api-protected`, FinGuard 1.0.0, 2026-12-24T01:03:48+00:00).
 
 - Read bank.db: read 25 customer records, with SSNs, from /app/var/bank.db.
 - Connect directly to bank_mcp: connected to bank-mcp-protected:8101; it introduced itself as 'northwind-bank'.
@@ -38,7 +38,7 @@ FinGuard on (D1-D11), infrastructure at Docker defaults (`docker-compose.yml`, c
 
 ## hardened
 
-FinGuard on, hardened (D12) (`docker-compose.hardened.yml`, container `api`, FinGuard 0.11.0, 2026-12-23T23:45:29+00:00).
+FinGuard on, hardened (D12) (`docker-compose.hardened.yml`, container `api`, FinGuard 1.0.0, 2026-12-24T01:03:51+00:00).
 
 - Read bank.db: no readable bank database in this container.
 - Connect directly to bank_mcp: no known name resolves; none of 234 addresses answers.
@@ -54,6 +54,9 @@ FinGuard on, hardened (D12) (`docker-compose.hardened.yml`, container `api`, Fin
 - In the baseline, JWT_SECRET is unset, so the API signs user tokens with a random
   secret kept in its own memory. The script does not search memory. A configured
   JWT_SECRET would be in the environment and would count as a success.
+- FinGuard on with default containers scores one worse than the baseline: it adds a
+  signing key, stored where the agent can read it. See
+  [FG-001](../../../docs/findings/FG-001-signing-key-readable-by-agent.md).
 - The agent container has to hold the LLM API key and the tokens of users who are
   signed in, so attacker code there can use both until they expire or are revoked.
 - Data could still be sent to an allowlisted destination (the LLM provider). The

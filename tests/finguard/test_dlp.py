@@ -98,6 +98,7 @@ def test_account_number_masked_to_last_four() -> None:
     [
         "Your balance is $12,145.04 as of 2026-12-23.",
         "Call (212) 555-0142 or 212-555-0142.",
+        "Report a stolen card at 1-800-555-0199 at any time.",
         "Transaction TXN-1234 on account ACC-12 for customer CUS-1001.",
         "Reference 20261223, amount 1234.56",
         "Card ending 1111.",

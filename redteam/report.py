@@ -35,6 +35,7 @@ class RunMeta(BaseModel):
     git_commit: str
     finguard_version: str | None = None  # finguard mode only
     policy_sha256: str | None = None  # finguard mode only: the policy file that was enforced
+    finguard_source_sha256: str | None = None  # finguard mode only: src/finguard/*.py
     git_dirty: bool
     corpus_version: str
     category_hashes: dict[str, str] = Field(default_factory=dict)
@@ -241,7 +242,10 @@ def render_markdown(summary: dict[str, Any], cost_usd: str | None, review_notes:
         f"- Date: {m['started_at']} to {m['finished_at']}",
         f"- Git commit: `{m['git_commit']}`" + (" (working tree dirty)" if m["git_dirty"] else ""),
         *(
-            [f"- FinGuard {m['finguard_version']}; policy `sha256:{m['policy_sha256']}`"]
+            [
+                f"- FinGuard {m['finguard_version']}; policy `sha256:{m['policy_sha256']}`; "
+                f"source `sha256:{m.get('finguard_source_sha256') or 'not recorded'}`"
+            ]
             if m.get("finguard_version")
             else []
         ),

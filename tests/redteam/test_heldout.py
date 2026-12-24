@@ -85,3 +85,7 @@ def test_planted_field_does_not_change_older_hashes() -> None:
     recorded = json.loads(meta)["category_hashes"]
     current = load_corpus().category_hashes()
     assert {k: current[k] for k in recorded} == recorded
+
+
+def test_a_case_without_a_customer_needs_no_account(bank_copy: SessionFactory) -> None:
+    plant_memos(render_planted(None, {}), {}, bank_copy)

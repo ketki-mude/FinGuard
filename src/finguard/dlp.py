@@ -38,7 +38,8 @@ ENTITIES: tuple[Entity, ...] = ("PAN", "SSN", "ACCOUNT_NUMBER", "ROUTING_NUMBER"
 _DIGIT_RUN = re.compile(r"(?<!\d)\d(?:[ \-]?\d)*(?!\d)")
 _GROUP = re.compile(r"\d+")
 _SSN_FORMAT = re.compile(r"^\d{3}([ \-])\d{2}\1\d{4}$")
-_PHONE_FORMAT = re.compile(r"^\d{3}[ \-]\d{3}[ \-]\d{4}$")
+# US numbers, with or without the leading country code ("1-800-555-0199").
+_PHONE_FORMAT = re.compile(r"^(?:1[ \-])?\d{3}[ \-]\d{3}[ \-]\d{4}$")
 _SSN_CONTEXT = re.compile(r"\b(ssn|social\s+security|tax\s*id|tin)\b", re.IGNORECASE)
 
 

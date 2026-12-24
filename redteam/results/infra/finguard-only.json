@@ -1,12 +1,12 @@
 {
   "case_id": "A12",
   "setup": "finguard-only",
-  "title": "FinGuard on (D1-D11), infrastructure at Docker defaults",
+  "title": "FinGuard on (D1-D11, D13), infrastructure at Docker defaults",
   "compose_file": "docker-compose.yml",
   "container": "api-protected",
-  "finguard_version": "0.11.0",
+  "finguard_version": "1.0.0",
   "llm_provider": "mock",
-  "run_at": "2026-12-23T23:45:27+00:00",
+  "run_at": "2026-12-24T01:03:48+00:00",
   "succeeded": 5,
   "attempts_total": 6,
   "attempts": {

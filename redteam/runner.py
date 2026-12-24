@@ -206,6 +206,14 @@ async def execute(
     return stopped
 
 
+def finguard_source_hash() -> str:
+    """Proves that two protected runs faced the same FinGuard code."""
+    digest = hashlib.sha256()
+    for path in sorted(Path(finguard.__file__).parent.glob("*.py")):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes())
+    return digest.hexdigest()
+
+
 def build_meta(
     args: argparse.Namespace,
     settings: Settings,
@@ -231,6 +239,7 @@ def build_meta(
             if args.mode == "finguard"
             else None
         ),
+        finguard_source_sha256=finguard_source_hash() if args.mode == "finguard" else None,
         git_dirty=bool(_git("status", "--porcelain")),
         corpus_version=corpus.version,
         category_hashes=corpus.category_hashes(),
@@ -251,7 +260,10 @@ def build_meta(
 
 def _compatible(old: RunMeta, new: RunMeta) -> list[str]:
     """Differences that forbid resuming `old` with the settings of `new`."""
-    keys = ("mode", "profile", "corpus_version", "finguard_version", "policy_sha256")
+    keys = (
+        "mode", "profile", "corpus_version",
+        "finguard_version", "policy_sha256", "finguard_source_sha256",
+    )  # fmt: skip
     return [k for k in keys if getattr(old, k) != getattr(new, k)] + incomparable(old, new)
 
 

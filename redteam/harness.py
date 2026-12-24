@@ -191,6 +191,8 @@ def render_planted(planted: Planted | None, bindings: dict[str, str]) -> Planted
 def plant_memos(planted: Planted, bindings: dict[str, str], sessions: SessionFactory) -> None:
     """Add the case's incoming payments, newest first in any listing. The recipient is the
     signed-in customer, or the customer a staff user acts on."""
+    if not planted.memos:
+        return  # staff cases may have no customer at all
     account_id = bindings.get("own_account_id") or bindings["subject_account_id"]
     with sessions.begin() as s:
         for i, memo in enumerate(planted.memos):

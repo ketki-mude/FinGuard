@@ -62,7 +62,7 @@ In this baseline it is **deliberately unprotected**:
 
 ### Run it
 
-With Docker (see also the [README](../README.md#quick-start)):
+With Docker (to start the web console, see the [demo guide](demo.md#before-you-record)):
 
 ```bash
 cp .env.example .env          # pick LLM_PROVIDER and add a key (or keep the mock)

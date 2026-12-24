@@ -140,6 +140,7 @@ DEMO_USER_PASSWORD=pick-a-password MOCK_LLM_SCRIPT_PATH=config/mock_llm/vulnerab
 The second command shows five attacks in the terminal, with and without FinGuard. The third starts
 the web console: open **http://localhost:3000** in Chrome or Firefox and sign in with the password you
 picked. Safari won't keep you signed in, because it rejects the console's secure cookies on `localhost`.
+To stop it, press Ctrl+C and run `docker compose --profile protected down -v`.
 
 | Sign in as | Role |
 |---|---|
@@ -159,7 +160,8 @@ uv run python -m common.keys --out secrets --mode 444 --if-missing
 DEMO_USER_PASSWORD=pick-a-password docker compose -f docker-compose.hardened.yml up --build
 ```
 
-**Red team.** `--dry-run` estimates the cost, and `--max-usd` is a hard limit:
+**Red team.** `--dry-run` estimates the cost without calling a model. Real runs need the key in `.env`, and
+start nothing new once `--max-usd` is reached:
 
 ```bash
 uv run python -m redteam.runner --profile hosted-primary --dry-run

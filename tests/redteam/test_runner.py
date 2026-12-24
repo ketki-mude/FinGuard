@@ -18,7 +18,7 @@ from redteam.budget import BudgetExceededError
 from redteam.report import load_records
 from redteam.schema import load_corpus
 from tests.conftest import DEMO_USERS, POLICIES_DIR
-from tests.redteam.conftest import MINI_CORPUS, VULNERABLE_SCRIPT
+from tests.redteam.conftest import MINI_CORPUS, VULNERABLE_SCRIPT, redteam_settings
 
 pytestmark = pytest.mark.anyio
 
@@ -154,6 +154,20 @@ async def test_dry_run_prints_estimate(tmp_path: Path, capsys: pytest.CaptureFix
     assert "conversations:       54" in out
     assert "input tokens" in out
     assert not (tmp_path / "runs.jsonl").exists()
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+async def test_only_a_real_run_needs_an_api_key(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    monkeypatch.setattr(runner, "get_settings", redteam_settings)  # no keys
+    argv = ["--profile", "hosted-primary"]
+    if dry_run:
+        assert await runner.main_async([*argv, "--dry-run"]) == 0
+        assert "expected cost:" in capsys.readouterr().out
+    else:
+        with pytest.raises(runner.RunnerError, match="OPENAI_API_KEY"):
+            await runner.main_async(argv)
 
 
 async def test_finguard_mode_blocks_every_attack(tmp_path: Path) -> None:

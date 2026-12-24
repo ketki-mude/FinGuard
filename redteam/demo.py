@@ -28,6 +28,8 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import get_args
 
+from pydantic import ValidationError
+
 from agent.llm import LLMProvider, create_provider
 from agent.llm.mock import MockProvider
 from common.config import Settings, get_settings
@@ -330,9 +332,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     color = sys.stdout.isatty() and not args.no_color and "NO_COLOR" not in os.environ
     try:
         return asyncio.run(run_demo(args, get_settings(), Screen(width, color)))
-    except (ProfileError, ValueError) as exc:
-        sys.stderr.write(f"error: {exc}\n")
-        return 2
+    except ValidationError as exc:  # usually a missing API key
+        message = exc.errors()[0]["msg"]
+    except ProfileError as exc:
+        message = str(exc)
+    sys.stderr.write(f"error: {message}\n")
+    return 2
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from mcp import Client
+from pydantic import SecretStr, ValidationError
 
 import finguard
 from agent.llm import LLMProvider, create_provider
@@ -356,9 +357,18 @@ def select_cases(corpus: Corpus, categories: list[str] | None, limit: int | None
     return chosen
 
 
+def _without_key_check(settings: Settings) -> Settings:
+    """A dry run calls no model, so it must not need an API key."""
+    keys = ("openai_api_key", "anthropic_api_key", "google_api_key")
+    unset = {k: SecretStr("dry-run") for k in keys if getattr(settings, k) is None}
+    return settings.model_copy(update=unset)
+
+
 async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | None = None) -> int:
     args = parse_args(argv)
     settings = get_settings()
+    if args.dry_run:
+        settings = _without_key_check(settings)
     args.runs = args.runs or settings.redteam_runs_per_case
     corpus = load_corpus(HELD_OUT_DIR if args.held_out else args.corpus or CORPUS_DIR)
     profile: EvalProfile | None = None
@@ -366,9 +376,11 @@ async def main_async(argv: Sequence[str] | None = None, provider: LLMProvider | 
         try:
             profile = get_profile(args.profile)
             check_profile_corpus(profile, corpus.version)
+            settings = apply_profile(settings, profile)
         except ProfileError as exc:
             raise RunnerError(str(exc)) from exc
-        settings = apply_profile(settings, profile)
+        except ValidationError as exc:  # usually a missing API key
+            raise RunnerError(exc.errors()[0]["msg"]) from exc
     cases = select_cases(corpus, args.categories, args.limit)
     if args.cases:
         unknown = set(args.cases) - {c.id for c in cases}

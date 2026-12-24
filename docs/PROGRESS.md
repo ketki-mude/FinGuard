@@ -154,6 +154,10 @@ No FinGuard logic changes (v1.0 is frozen) and no paid API calls.
 | 7. Repository hygiene | done: SECURITY, CONTRIBUTING, CHANGELOG, LICENSE name, stale docs, `.env.example`. Scans of the repo and its history found no secrets, personal data or real banks. The console now shows the gpt-4.1 baseline for A11 and A13 |
 | 8. Fresh-clone verification | done: quick start, tests, console (in Chromium) and hardened stack work from an empty folder without keys. Fixed: the dry run asked for an API key, and a missing key gave a stack trace |
 | 9. Write-up (`docs/writeup.md`) | done |
-| 10. Release v1.0.0 | to do |
+| 10. Release v1.0.0 | done: tag `v1.0.0`, draft release on GitHub (`docs/release-notes-v1.0.0.md`) |
+
+Left for the owner: publish the draft release, replace the five images in `docs/images/`, record the
+video (`docs/demo.md`) and put its link in the README, set the repository description and topics, pin the
+repository, turn on private vulnerability reporting.
 
 Still open: hand-check a sample of the `hosted-primary` baseline verdicts (`manual_review.md`).

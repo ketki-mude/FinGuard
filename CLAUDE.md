@@ -141,7 +141,7 @@ finguard/
 │   ├── finguard/         # the gateway: policies, DLP, injection detection, pinning, audit
 │   └── common/           # config, logging, shared types
 ├── ui/                   # FinGuard Security Console (Next.js + TypeScript), its own container
-├── scripts/              # security_scan.sh, ui_e2e.sh
+├── scripts/              # demo.py, security_scan.sh, ui_e2e.sh
 ├── redteam/
 │   ├── corpus/           # attack + benign test cases (YAML)
 │   ├── oracles/          # deterministic success checks
@@ -155,6 +155,9 @@ finguard/
 │   ├── threat_model.md   # STRIDE + data flow diagram + trust boundaries
 │   ├── findings/         # one markdown file per vulnerability (pentest style)
 │   ├── compliance_mapping.md
+│   ├── development.md    # running the parts by hand
+│   ├── demo.md           # three-minute demo script
+│   ├── writeup.md        # article
 │   └── evaluation.md     # methodology + before/after results
 └── tests/
 ```
@@ -294,7 +297,7 @@ with the control ID that triggered it.
 6. **AppSec + infra deliverables**: D12 via `docker-compose.yml` (baseline: single network, default settings) and `docker-compose.hardened.yml` (all D12 controls); `redteam/infra/post_compromise.py` for A12, run inside the agent container in both setups; security CI (Semgrep, Trivy incl. config scan, hadolint, Gitleaks, pip-audit) with GitHub Actions pinned to full commit SHAs and off deprecated Node versions; threat model (STRIDE + DFD + network zones); pentest-style findings; compliance mapping ("aligned with", section numbers verified, D12 mapped to PCI DSS segmentation and the CIS Docker Benchmark). Optional: Kubernetes manifests (restricted Pod Security Standard, securityContext, NetworkPolicies).
 7. **Polish**: recruiter-facing README with two results tables first (A1-A13: A1-A11 with A13, and A12, each before vs after), architecture sequence diagrams, scripts/demo.py side-by-side demo, fresh-clone run with mock provider, manual checklist.
 
-**Status note (2026-12-23):** FinGuard is frozen as v1.0. The benchmark was stopped early to save
+**Status note (2026-12-23):** all phases are done, released as v1.0.0. The gateway is frozen (tag `v1.0`). The benchmark was stopped early to save
 budget: gpt-4.1 and gpt-6.2-sol are complete, gpt-6-luna and gpt-6.2-astra partial. No paid run
 without a new go-ahead. Results: docs/evaluation.md. Current state and decisions:
 docs/PROGRESS.md.

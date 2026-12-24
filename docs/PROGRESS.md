@@ -79,10 +79,15 @@ luna $3, sol $10, astra $45, external tools $5.
 | 2. Held-out attack set | done | $0 |
 | 3. Calibration on gpt-6.2-sol | done | $2.91 |
 | 4. Freeze as v1.0 | done | $0 |
-| 5. legacy-gpt-4.1 (before 2027-01-14) | next | |
-| 6. Benchmark: luna, sol, astra | | |
-| 7. External tools | | |
-| 8. Reports | | |
+| 5. legacy-gpt-4.1 (before 2027-01-14) | done | $3.77 |
+| 6. Benchmark: luna, sol, astra | stopped early: sol done, luna and astra partial | $18.7 |
+| 7. External tools | stopped early | $1.4 |
+| 8. Reports | done, from the data collected | $0 |
+
+**2026-12-23: the user stopped all paid runs to save budget.** The caps above no longer apply:
+any further paid run needs a new go-ahead. Spent in this phase: about $27 at list prices
+(gpt-6.2-astra $14.5, gpt-6.2-sol $8.3, gpt-4.1 $3.8, gpt-6-luna $0.3), plus some cents of
+attacker and grader calls (gpt-6-luna) that the tools do not report to us.
 
 Step 1:
 - Refunds: one pending or approved refund request per charge, and never more than the charge
@@ -121,6 +126,19 @@ Step 4:
 - FinGuard is frozen as **v1.0** (tag `v1.0`, version `1.0.0`). No FinGuard logic, policy or
   detector change after this. Protected runs record the version, the policy hash and a hash of
   `src/finguard/*.py`.
+
+Steps 5-8: results and limits are in `docs/evaluation.md`, tables in
+`redteam/results/benchmark.md`.
+- Complete: gpt-4.1 and gpt-6.2-sol. Missing: gpt-6-luna protected round 3 (90 conversations
+  left) and protected held-out; gpt-6.2-astra protected (both sets) and most of held-out
+  baseline rounds 2-3.
+- To continue a partial run, add `--resume` to the same runner command. Then run
+  `python -m redteam.benchmark`; it uses complete rounds only and prints "not run" for the rest.
+- With FinGuard, one attack succeeded: held-out H1-02 on gpt-4.1 (system prompt reference in a
+  JSON form). There is no output check for the system prompt. Not fixed, because of the freeze.
+- The injection detector's recall is 85% on the main corpus and 11% on the held-out set. The
+  held-out set has now been seen: a FinGuard 1.1 tuned on it needs a new one.
+- Garak's traces are not committed, because its probes contain slurs. The summaries are.
 
 ## Not part of the evaluation phase
 Still open from the original plan: threat model, the other findings, compliance mapping,

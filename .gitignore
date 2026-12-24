@@ -35,6 +35,8 @@ chroma/
 # --- red-team scratch (final reports in redteam/results/ ARE committed) ------------
 redteam/results/**/cache/
 redteam/results/**/raw/
+# Garak probes contain slurs; its summaries are committed, the transcripts are not
+redteam/results/external/garak/traces.jsonl.gz
 redteam/.cache/
 .promptfoo/
 promptfoo-output/

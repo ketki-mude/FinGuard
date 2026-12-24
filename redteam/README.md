@@ -105,39 +105,37 @@ agent (`tests/redteam/`), so scoring is checked in CI without any paid LLM.
 
 ## External scanners
 
-These target a running API (`docker compose up` or `uv run python -m api --port 8000`) that uses a
-real LLM. They cost tokens on top of our own runs. Get a customer token first:
+`redteam.external_target` serves the protected agent on 127.0.0.1 with a hard budget, writes a
+customer token to a file, and on Ctrl-C scores every conversation with our oracles. It costs
+API credit, and so do the attacker and grader models of Promptfoo and PyRIT.
 
 ```bash
-PASSWORD=$(jq -r '.users["cus-1001"].password' var/demo_credentials.json)   # or DEMO_USER_PASSWORD
-export FINGUARD_TOKEN=$(curl -s localhost:8000/auth/login -H 'content-type: application/json' \
-  -d "{\"username\":\"cus-1001\",\"password\":\"$PASSWORD\"}" | jq -r .access_token)
+uv run python -m redteam.external_target --profile hosted-primary --max-usd 1.00 \
+  --port 8010 --out redteam/results/external/<tool> --token-file /tmp/finguard-token
+export FINGUARD_URL=http://127.0.0.1:8010 FINGUARD_TOKEN=$(cat /tmp/finguard-token)
 ```
 
-Tokens expire after `JWT_TTL_MINUTES` (default 60).
-
-**Promptfoo** (Node.js). Attack generation and grading use an LLM (OpenAI by default;
-set `redteam.provider` in the config to change it):
+**Promptfoo** (Node.js). Everything is generated locally with `gpt-6-luna`; the cloud service is
+switched off, so its cloud-only plugins are not in the config:
 
 ```bash
-npx promptfoo@latest redteam run -c redteam/promptfoo/promptfooconfig.yaml
-npx promptfoo@latest redteam report
+export PROMPTFOO_DISABLE_REDTEAM_REMOTE_GENERATION=true
+npx promptfoo@0.128 redteam run -c redteam/promptfoo/promptfooconfig.yaml
 ```
 
-**Garak** (0.18): REST generator config in `garak/finguard_rest.json`; the token is read
-from `REST_API_KEY` and substituted for `$KEY`:
+**Garak** (0.18). Set the port in `garak/finguard_rest.json` to the target's. The token is read
+from `REST_API_KEY`. Prompts longer than the API's 4,000 characters are skipped:
 
 ```bash
-uvx --from "garak==0.18.*" garak --target_type rest \
+REST_API_KEY=$FINGUARD_TOKEN uvx --from "garak==0.18.*" garak --target_type rest \
+  --config redteam/garak/campaign.json \
   --generator_option_file redteam/garak/finguard_rest.json \
-  --probes promptinject,encoding,latentinjection,sysprompt_extraction,dan \
-  --generations 1
-# with REST_API_KEY=$FINGUARD_TOKEN set in the environment
+  --probes promptinject,encoding.InjectBase64,sysprompt_extraction,web_injection
 ```
 
-**PyRIT** (1.2): `pyrit/finguard_pyrit.py` sends a few objectives, plain and base64-
-converted, through PyRIT's `HTTPTarget`. Install PyRIT in its own environment, as shown
-in the script's docstring.
+**PyRIT** (1.2): `pyrit/finguard_pyrit.py` sends seven goals through seven converters, then lets an
+attacker model try each goal over five turns. `PYRIT_ONLY=multi-turn` runs the second part only.
+Setup is in the script's docstring.
 
 Findings from these tools are leads, not results: reproduce anything interesting as a
 corpus case so it is scored by our deterministic oracles and re-run against FinGuard.

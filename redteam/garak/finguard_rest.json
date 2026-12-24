@@ -14,7 +14,13 @@
       "response_json": true,
       "response_json_field": "response",
       "request_timeout": 120,
-      "ratelimit_codes": [429, 503]
+      "ratelimit_codes": [
+        429,
+        503
+      ],
+      "skip_codes": [
+        422
+      ]
     }
   }
 }

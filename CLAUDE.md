@@ -294,9 +294,9 @@ with the control ID that triggered it.
 6. **AppSec + infra deliverables**: D12 via `docker-compose.yml` (baseline: single network, default settings) and `docker-compose.hardened.yml` (all D12 controls); `redteam/infra/post_compromise.py` for A12, run inside the agent container in both setups; security CI (Semgrep, Trivy incl. config scan, hadolint, Gitleaks, pip-audit) with GitHub Actions pinned to full commit SHAs and off deprecated Node versions; threat model (STRIDE + DFD + network zones); pentest-style findings; compliance mapping ("aligned with", section numbers verified, D12 mapped to PCI DSS segmentation and the CIS Docker Benchmark). Optional: Kubernetes manifests (restricted Pod Security Standard, securityContext, NetworkPolicies).
 7. **Polish**: recruiter-facing README with two results tables first (A1-A13: A1-A11 with A13, and A12, each before vs after), architecture sequence diagrams, scripts/demo.py side-by-side demo, fresh-clone run with mock provider, manual checklist.
 
-**Status note (2026-12-23):** all features are built (exposure metrics, D11, D12/A12, security
-CI, web console, A13/D13), with the mock provider only. Next is the evaluation and benchmark
-session (protected runs, all four OpenAI models). Current state and decisions:
+**Status note (2026-12-23):** FinGuard is frozen as v1.0. The benchmark was stopped early to save
+budget: gpt-4.1 and gpt-6.2-sol are complete, gpt-6-luna and gpt-6.2-astra partial. No paid run
+without a new go-ahead. Results: docs/evaluation.md. Current state and decisions:
 docs/PROGRESS.md.
 
 Detailed prompts for each phase are in docs/BUILD_PROMPTS.md.

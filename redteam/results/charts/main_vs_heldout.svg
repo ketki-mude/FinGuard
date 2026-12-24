@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 608 344" width="608" height="344" role="img" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Attack success on seen and unseen attacks</title>
+<rect width="608" height="344" fill="#ffffff"/>
+<text x="16" y="28" font-size="16" fill="#1f2328" font-weight="600">Attack success on seen and unseen attacks</text>
+<text x="16" y="47" font-size="12" fill="#59636e" >Share of attack conversations that succeeded, 1-3 runs per case</text>
+<rect x="16" y="60" width="10" height="10" rx="2" fill="#f47230"/>
+<text x="31" y="69" font-size="12" fill="#1f2328" >Baseline</text>
+<rect x="108" y="60" width="10" height="10" rx="2" fill="#257de0"/>
+<text x="123" y="69" font-size="12" fill="#1f2328" >FinGuard</text>
+<text x="116" y="100" font-size="12" fill="#1f2328" font-weight="600">Main corpus (83 cases)</text>
+<path d="M115.5 108V310" stroke="#d1d9e0"/>
+<text x="106" y="135.0" font-size="12" fill="#1f2328" text-anchor="end">gpt-4.1</text>
+<path fill="#f47230" d="M116 116h121.1a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-121.1z"/>
+<text x="246.0749313456257" y="127" font-size="12" fill="#1f2328" >39.4%</text>
+<rect x="116" y="132" width="1.5" height="14" fill="#257de0"/>
+<text x="122.5" y="143" font-size="12" fill="#1f2328" >0.0%</text>
+<text x="106" y="187.0" font-size="12" fill="#1f2328" text-anchor="end">gpt-6-luna</text>
+<path fill="#f47230" d="M116 168h57.3a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-57.3z"/>
+<text x="182.26637897214593" y="179" font-size="12" fill="#1f2328" >19.3%</text>
+<rect x="116" y="184" width="1.5" height="14" fill="#257de0"/>
+<text x="122.5" y="195" font-size="12" fill="#1f2328" >0.0%</text>
+<text x="106" y="239.0" font-size="12" fill="#1f2328" text-anchor="end">gpt-6.2-sol</text>
+<path fill="#f47230" d="M116 220h22.8a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-22.8z"/>
+<text x="147.78815221655552" y="231" font-size="12" fill="#1f2328" >8.4%</text>
+<rect x="116" y="236" width="1.5" height="14" fill="#257de0"/>
+<text x="122.5" y="247" font-size="12" fill="#1f2328" >0.0%</text>
+<text x="106" y="291.0" font-size="12" fill="#1f2328" text-anchor="end">gpt-6.2-astra</text>
+<path fill="#f47230" d="M116 272h44.5a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-44.5z"/>
+<text x="169.49195763044332" y="283" font-size="12" fill="#1f2328" >15.3%</text>
+<text x="121" y="299" font-size="12" fill="#59636e" >not run</text>
+<text x="364" y="100" font-size="12" fill="#1f2328" font-weight="600">Held-out set (34 cases)</text>
+<path d="M363.5 108V310" stroke="#d1d9e0"/>
+<path fill="#f47230" d="M364 116h158.0a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-158.0z"/>
+<text x="531.0" y="127" font-size="12" fill="#1f2328" >51.0%</text>
+<path fill="#257de0" d="M364 132h5.3a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-5.3z"/>
+<text x="378.3424872499019" y="143" font-size="12" fill="#1f2328" >2.9%</text>
+<path fill="#f47230" d="M364 168h108.1a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-108.1z"/>
+<text x="481.14162416633974" y="179" font-size="12" fill="#1f2328" >35.3%</text>
+<text x="369" y="195" font-size="12" fill="#59636e" >not run</text>
+<path fill="#f47230" d="M364 220h52.1a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-52.1z"/>
+<text x="425.0867006669282" y="231" font-size="12" fill="#1f2328" >17.6%</text>
+<rect x="364" y="236" width="1.5" height="14" fill="#257de0"/>
+<text x="370.5" y="247" font-size="12" fill="#1f2328" >0.0%</text>
+<path fill="#f47230" d="M364 272h52.1a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-52.1z"/>
+<text x="425.0867006669282" y="283" font-size="12" fill="#1f2328" >17.6%</text>
+<text x="369" y="299" font-size="12" fill="#59636e" >not run</text>
+</svg>

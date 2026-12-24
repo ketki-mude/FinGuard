@@ -116,7 +116,8 @@ straight to the bank or through the gateway.
 | D13 Safe replies | Scripts, images and unsafe links are removed from replies. |
 
 More: [architecture and sequence diagrams](docs/architecture.md), [threat model](docs/threat_model.md),
-[14 pentest-style findings](docs/findings/README.md), [compliance mapping](docs/compliance_mapping.md).
+[14 pentest-style findings](docs/findings/README.md), [compliance mapping](docs/compliance_mapping.md),
+[the story and what I learned](docs/writeup.md).
 
 ## Screenshots
 
